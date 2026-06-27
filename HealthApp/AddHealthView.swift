@@ -1,0 +1,511 @@
+import SwiftUI
+
+// MARK: - Add
+
+struct AddHealthView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var title = ""
+    @State private var category = "Item"
+    @State private var selectedMeals = Set<String>()
+    @State private var staple = false
+    @State private var comboItems: [ComboItem] = []
+    @State private var showQuantity = false
+    @State private var newComboItem = ComboItem(name: "")
+    @State private var editingComboIndex: Int? = nil
+    @State private var draftComboItem = ComboItem(name: "")
+    @FocusState private var focusedComboIndex: Int?
+    @State private var instructions: [String] = []
+    @State private var newInstruction = ""
+    @State private var editingInstructionIndex: Int? = nil
+    @State private var draftInstruction = ""
+    @FocusState private var focusedInstructionIndex: Int?
+    @State private var links: [ItemLink] = []
+    @State private var newLink = ItemLink()
+    @State private var editingLinkIndex: Int? = nil
+    @State private var draftLink = ItemLink()
+    @FocusState private var focusedLinkIndex: Int?
+
+    let onAdd: (NewHealthItem) async -> Void
+
+    var body: some View {
+        NavigationStack {
+            HealthItemForm(
+                title: $title,
+                category: $category,
+                selectedMeals: $selectedMeals,
+                staple: $staple,
+                comboItems: $comboItems,
+                showQuantity: $showQuantity,
+                newComboItem: $newComboItem,
+                editingComboIndex: $editingComboIndex,
+                draftComboItem: $draftComboItem,
+                focusedComboIndex: $focusedComboIndex,
+                instructions: $instructions,
+                newInstruction: $newInstruction,
+                editingInstructionIndex: $editingInstructionIndex,
+                draftInstruction: $draftInstruction,
+                focusedInstructionIndex: $focusedInstructionIndex,
+                links: $links,
+                newLink: $newLink,
+                editingLinkIndex: $editingLinkIndex,
+                draftLink: $draftLink,
+                focusedLinkIndex: $focusedLinkIndex
+            )
+            .navigationTitle("New Entry")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Add") {
+                        let item = NewHealthItem(
+                            title: title,
+                            category: category,
+                            breakfast: selectedMeals.contains("Breakfast"),
+                            lunch: selectedMeals.contains("Lunch"),
+                            dinner: selectedMeals.contains("Dinner"),
+                            snack: selectedMeals.contains("Snack"),
+                            staple: staple,
+                            showQuantity: category == "Combo" ? showQuantity : false,
+                            comboItems: category == "Combo" ? comboItems : [],
+                            instructions: category == "Combo" ? instructions : [],
+                            links: links
+                        )
+                        Task { await onAdd(item); dismiss() }
+                    }
+                    .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Edit
+
+struct EditHealthView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var title: String
+    @State private var category: String
+    @State private var selectedMeals: Set<String>
+    @State private var staple: Bool
+    @State private var comboItems: [ComboItem]
+    @State private var showQuantity: Bool
+    @State private var newComboItem = ComboItem(name: "")
+    @State private var editingComboIndex: Int? = nil
+    @State private var draftComboItem = ComboItem(name: "")
+    @FocusState private var focusedComboIndex: Int?
+    @State private var instructions: [String]
+    @State private var newInstruction = ""
+    @State private var editingInstructionIndex: Int? = nil
+    @State private var draftInstruction = ""
+    @FocusState private var focusedInstructionIndex: Int?
+    @State private var links: [ItemLink]
+    @State private var newLink = ItemLink()
+    @State private var editingLinkIndex: Int? = nil
+    @State private var draftLink = ItemLink()
+    @FocusState private var focusedLinkIndex: Int?
+
+    let onSave: (String, String, Set<String>, Bool, Bool, [ComboItem], [String], [ItemLink]) async -> Void
+
+    init(item: HealthItem, onSave: @escaping (String, String, Set<String>, Bool, Bool, [ComboItem], [String], [ItemLink]) async -> Void) {
+        _title    = State(initialValue: item.title)
+        _category = State(initialValue: item.category)
+        var m = Set<String>()
+        if item.breakfast { m.insert("Breakfast") }
+        if item.lunch     { m.insert("Lunch") }
+        if item.dinner    { m.insert("Dinner") }
+        if item.snack     { m.insert("Snack") }
+        _selectedMeals = State(initialValue: m)
+        _staple        = State(initialValue: item.staple)
+        _comboItems    = State(initialValue: item.comboItems)
+        _showQuantity  = State(initialValue: item.showQuantity)
+        _instructions  = State(initialValue: item.instructions)
+        _links         = State(initialValue: item.links)
+        self.onSave = onSave
+    }
+
+    var body: some View {
+        NavigationStack {
+            HealthItemForm(
+                title: $title,
+                category: $category,
+                selectedMeals: $selectedMeals,
+                staple: $staple,
+                comboItems: $comboItems,
+                showQuantity: $showQuantity,
+                newComboItem: $newComboItem,
+                editingComboIndex: $editingComboIndex,
+                draftComboItem: $draftComboItem,
+                focusedComboIndex: $focusedComboIndex,
+                instructions: $instructions,
+                newInstruction: $newInstruction,
+                editingInstructionIndex: $editingInstructionIndex,
+                draftInstruction: $draftInstruction,
+                focusedInstructionIndex: $focusedInstructionIndex,
+                links: $links,
+                newLink: $newLink,
+                editingLinkIndex: $editingLinkIndex,
+                draftLink: $draftLink,
+                focusedLinkIndex: $focusedLinkIndex
+            )
+            .navigationTitle("Edit Entry")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                        Task {
+                            await onSave(
+                                t, category, selectedMeals,
+                                staple,
+                                category == "Combo" ? showQuantity : false,
+                                category == "Combo" ? comboItems : [],
+                                category == "Combo" ? instructions : [],
+                                links
+                            )
+                            dismiss()
+                        }
+                    }
+                    .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Shared form body
+
+private struct HealthItemForm: View {
+    @Binding var title: String
+    @Binding var category: String
+    @Binding var selectedMeals: Set<String>
+    @Binding var staple: Bool
+    @Binding var comboItems: [ComboItem]
+    @Binding var showQuantity: Bool
+    @Binding var newComboItem: ComboItem
+    @Binding var editingComboIndex: Int?
+    @Binding var draftComboItem: ComboItem
+    var focusedComboIndex: FocusState<Int?>.Binding
+    @Binding var instructions: [String]
+    @Binding var newInstruction: String
+    @Binding var editingInstructionIndex: Int?
+    @Binding var draftInstruction: String
+    var focusedInstructionIndex: FocusState<Int?>.Binding
+    @Binding var links: [ItemLink]
+    @Binding var newLink: ItemLink
+    @Binding var editingLinkIndex: Int?
+    @Binding var draftLink: ItemLink
+    var focusedLinkIndex: FocusState<Int?>.Binding
+
+    private let meals = ["Breakfast", "Lunch", "Dinner", "Snack"]
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Title", text: $title)
+                    .submitLabel(.done)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+
+                Picker("Category", selection: $category) {
+                    Text("Item").tag("Item")
+                    Text("Combo").tag("Combo")
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+
+            Section {
+                Button { staple.toggle() } label: {
+                    HStack {
+                        Text("Staple")
+                        Spacer()
+                        Image(systemName: staple ? "checkmark.square.fill" : "square")
+                            .foregroundStyle(staple ? .blue : .secondary)
+                    }
+                }
+                .foregroundStyle(.primary)
+            }
+
+            Section("Meals") {
+                ForEach(meals, id: \.self) { meal in
+                    Button {
+                        if selectedMeals.contains(meal) { selectedMeals.remove(meal) }
+                        else { selectedMeals.insert(meal) }
+                    } label: {
+                        HStack {
+                            Text(meal)
+                            Spacer()
+                            Image(systemName: selectedMeals.contains(meal) ? "checkmark.square.fill" : "square")
+                                .foregroundStyle(selectedMeals.contains(meal) ? .blue : .secondary)
+                        }
+                    }
+                    .foregroundStyle(.primary)
+                }
+            }
+
+            if category == "Combo" {
+                Section {
+                    ForEach(comboItems.indices, id: \.self) { index in
+                        if editingComboIndex == index {
+                            HStack {
+                                TextField("", text: $draftComboItem.name)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .focused(focusedComboIndex, equals: index)
+                                    .onSubmit { commitComboEdit(at: index) }
+                                if showQuantity {
+                                    Text("|").foregroundStyle(.secondary)
+                                    TextField("Qty", text: $draftComboItem.quantity)
+                                        .frame(width: 65)
+                                        .textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled()
+                                        .multilineTextAlignment(.leading)
+                                }
+                                Spacer()
+                                Button { commitComboEdit(at: index) } label: {
+                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.blue)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        } else {
+                            HStack {
+                                Text(comboItems[index].name)
+                                Spacer()
+                                if showQuantity && !comboItems[index].quantity.isEmpty {
+                                    Text(comboItems[index].quantity)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Button {
+                                    draftComboItem = comboItems[index]
+                                    editingComboIndex = index
+                                    focusedComboIndex.wrappedValue = index
+                                } label: {
+                                    Image(systemName: "pencil")
+                                        .font(.system(size: 17))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                Button(role: .destructive) {
+                                    comboItems.remove(at: index)
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
+                            }
+                        }
+                    }
+                    .onMove { comboItems.move(fromOffsets: $0, toOffset: $1) }
+                } header: {
+                    HStack {
+                        Text("Combo Items")
+                        Spacer()
+                        HStack(spacing: 6) {
+                            Text("Quantity")
+                                .font(.caption)
+                                .textCase(nil)
+                            Toggle("", isOn: $showQuantity)
+                                .labelsHidden()
+                                .scaleEffect(0.75)
+                        }
+                    }
+                }
+                .environment(\.editMode, .constant(.active))
+
+                Section {
+                    HStack {
+                        TextField("Add item…", text: $newComboItem.name)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .onSubmit { addComboItem() }
+                        if showQuantity {
+                            Text("|").foregroundStyle(.secondary)
+                            TextField("Qty", text: $newComboItem.quantity)
+                                .frame(width: 65)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .multilineTextAlignment(.leading)
+                        }
+                        Button("Add", action: addComboItem)
+                            .disabled(newComboItem.name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }
+
+                Section("Instructions") {
+                    ForEach(instructions.indices, id: \.self) { index in
+                        if editingInstructionIndex == index {
+                            HStack {
+                                TextField("", text: $draftInstruction)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .focused(focusedInstructionIndex, equals: index)
+                                    .onSubmit { commitInstructionEdit(at: index) }
+                                Spacer()
+                                Button { commitInstructionEdit(at: index) } label: {
+                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.blue)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        } else {
+                            HStack {
+                                Text(instructions[index])
+                                Spacer()
+                                Button {
+                                    draftInstruction = instructions[index]
+                                    editingInstructionIndex = index
+                                    focusedInstructionIndex.wrappedValue = index
+                                } label: {
+                                    Image(systemName: "pencil")
+                                        .font(.system(size: 17))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                Button(role: .destructive) {
+                                    instructions.remove(at: index)
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
+                            }
+                        }
+                    }
+                    .onMove { instructions.move(fromOffsets: $0, toOffset: $1) }
+                }
+                .environment(\.editMode, .constant(.active))
+
+                Section {
+                    HStack {
+                        TextField("Add instruction…", text: $newInstruction)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .onSubmit { addInstruction() }
+                        Button("Add", action: addInstruction)
+                            .disabled(newInstruction.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }
+            }
+
+            Section("Links") {
+                ForEach(links.indices, id: \.self) { index in
+                    if editingLinkIndex == index {
+                        VStack(spacing: 8) {
+                            TextField("URL", text: $draftLink.url)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .keyboardType(.URL)
+                                .focused(focusedLinkIndex, equals: index)
+                                .onSubmit { commitLinkEdit(at: index) }
+                            TextField("Title (optional)", text: $draftLink.title)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            HStack {
+                                Spacer()
+                                Button { commitLinkEdit(at: index) } label: {
+                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.blue)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    } else {
+                        HStack {
+                            Image(systemName: "link")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(links[index].title.isEmpty ? links[index].url : links[index].title)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Spacer()
+                            Button {
+                                draftLink = links[index]
+                                editingLinkIndex = index
+                                focusedLinkIndex.wrappedValue = index
+                            } label: {
+                                Image(systemName: "pencil")
+                                    .font(.system(size: 17))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            Button(role: .destructive) {
+                                links.remove(at: index)
+                            } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
+                        }
+                    }
+                }
+                .onMove { links.move(fromOffsets: $0, toOffset: $1) }
+            }
+            .environment(\.editMode, .constant(.active))
+
+            Section {
+                HStack {
+                    TextField("URL", text: $newLink.url)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                    Text("|").foregroundStyle(.secondary)
+                    TextField("Title (optional)", text: $newLink.title)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    Button("Add", action: addLink)
+                        .disabled(newLink.url.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+    }
+
+    private func addLink() {
+        let url = newLink.url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !url.isEmpty else { return }
+        links.append(ItemLink(title: newLink.title.trimmingCharacters(in: .whitespacesAndNewlines), url: url))
+        newLink = ItemLink()
+    }
+
+    private func commitLinkEdit(at index: Int) {
+        let url = draftLink.url.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !url.isEmpty {
+            links[index] = ItemLink(title: draftLink.title.trimmingCharacters(in: .whitespacesAndNewlines), url: url)
+        }
+        editingLinkIndex = nil
+    }
+
+    private func addComboItem() {
+        let name = newComboItem.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        let qty = newComboItem.quantity.trimmingCharacters(in: .whitespacesAndNewlines)
+        comboItems.append(ComboItem(name: name, quantity: qty))
+        newComboItem = ComboItem(name: "")
+    }
+
+    private func commitComboEdit(at index: Int) {
+        let name = draftComboItem.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty {
+            comboItems[index] = ComboItem(
+                name: name,
+                quantity: draftComboItem.quantity.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+        }
+        editingComboIndex = nil
+    }
+
+    private func addInstruction() {
+        let t = newInstruction.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        instructions.append(t)
+        newInstruction = ""
+    }
+
+    private func commitInstructionEdit(at index: Int) {
+        let t = draftInstruction.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !t.isEmpty { instructions[index] = t }
+        editingInstructionIndex = nil
+    }
+}

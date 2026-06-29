@@ -10,6 +10,10 @@ from sqlmodel import SQLModel, Field
 class ComboItem(BaseModel):
     name: str
     quantity: str = ""
+    calories: str = ""
+    fat: str = ""
+    protein: str = ""
+    net_carbs: str = ""
 
 
 class ItemLink(BaseModel):
@@ -26,6 +30,11 @@ class HealthBase(SQLModel):
     snack: bool = False
     staple: bool = False
     show_quantity: bool = False
+    show_nutrition: bool = False
+    calories: str = ""
+    fat: str = ""
+    protein: str = ""
+    net_carbs: str = ""
 
 
 class Health(HealthBase, table=True):
@@ -56,6 +65,11 @@ class HealthUpdate(SQLModel):
     snack: Optional[bool] = None
     staple: Optional[bool] = None
     show_quantity: Optional[bool] = None
+    show_nutrition: Optional[bool] = None
+    calories: Optional[str] = None
+    fat: Optional[str] = None
+    protein: Optional[str] = None
+    net_carbs: Optional[str] = None
     combo_items: Optional[List[ComboItem]] = None
     instructions: Optional[List[str]] = None
     links: Optional[List[ItemLink]] = None

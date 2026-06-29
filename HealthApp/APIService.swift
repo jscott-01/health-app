@@ -1,5 +1,21 @@
 import Foundation
 
+struct NutritionResult: Decodable {
+    let name: String
+    let calories: String
+    let fat: String
+    let protein: String
+    let netCarbs: String
+    enum CodingKeys: String, CodingKey {
+        case name, calories, fat, protein
+        case netCarbs = "net_carbs"
+    }
+}
+
+struct NutritionEstimateResponse: Decodable {
+    let items: [NutritionResult]
+}
+
 enum APIError: Error, LocalizedError {
     case badResponse(Int)
     case decoding(Error)
@@ -66,24 +82,28 @@ struct APIService {
         _ item: HealthItem,
         title: String, category: String,
         breakfast: Bool, lunch: Bool, dinner: Bool, snack: Bool,
-        staple: Bool, showQuantity: Bool, comboItems: [ComboItem], instructions: [String],
-        links: [ItemLink]
+        staple: Bool, showNutrition: Bool,
+        calories: String, fat: String, protein: String, netCarbs: String,
+        comboItems: [ComboItem], instructions: [String], links: [ItemLink]
     ) async throws -> HealthItem {
         struct Update: Encodable {
             let title: String; let category: String
             let breakfast: Bool; let lunch: Bool; let dinner: Bool; let snack: Bool
-            let staple: Bool; let showQuantity: Bool
+            let staple: Bool; let showNutrition: Bool
+            let calories: String; let fat: String; let protein: String; let netCarbs: String
             let comboItems: [ComboItem]; let instructions: [String]; let links: [ItemLink]
             enum CodingKeys: String, CodingKey {
-                case title, category, breakfast, lunch, dinner, snack, staple, instructions, links
-                case showQuantity = "show_quantity"
+                case title, category, breakfast, lunch, dinner, snack, staple, calories, fat, protein, instructions, links
+                case showNutrition = "show_nutrition"
+                case netCarbs = "net_carbs"
                 case comboItems = "combo_items"
             }
         }
         var request = jsonRequest(path: "health/\(item.id)", method: "PATCH")
         request.httpBody = try encoder.encode(
             Update(title: title, category: category, breakfast: breakfast, lunch: lunch,
-                   dinner: dinner, snack: snack, staple: staple, showQuantity: showQuantity,
+                   dinner: dinner, snack: snack, staple: staple, showNutrition: showNutrition,
+                   calories: calories, fat: fat, protein: protein, netCarbs: netCarbs,
                    comboItems: comboItems, instructions: instructions, links: links)
         )
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -95,6 +115,18 @@ struct APIService {
         let request = jsonRequest(path: "health/\(item.id)", method: "DELETE")
         let (_, response) = try await URLSession.shared.data(for: request)
         try validate(response)
+    }
+
+    static func estimateNutrition(for items: [ComboItem]) async throws -> [NutritionResult] {
+        struct InputItem: Encodable { let name: String; let quantity: String }
+        struct RequestBody: Encodable { let items: [InputItem] }
+        var request = jsonRequest(path: "nutrition/estimate", method: "POST")
+        request.httpBody = try encoder.encode(
+            RequestBody(items: items.map { InputItem(name: $0.name, quantity: $0.quantity) })
+        )
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try validate(response)
+        return try decode(NutritionEstimateResponse.self, from: data).items
     }
 
     // MARK: - Helpers

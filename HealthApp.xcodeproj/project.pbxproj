@@ -14,6 +14,7 @@
 		AAAAAAAAAAAAAAAAAAAAAA27 /* HealthItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA19 /* HealthItem.swift */; };
 		AAAAAAAAAAAAAAAAAAAAAA28 /* APIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA20 /* APIService.swift */; };
 		AAAAAAAAAAAAAAAAAAAAAA29 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA21 /* Assets.xcassets */; };
+		AAAAAAAAAAAAAAAAAAAAAA30 /* ComboGenerateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA31 /* ComboGenerateView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -25,6 +26,7 @@
 		AAAAAAAAAAAAAAAAAAAAAA19 /* HealthItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthItem.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA20 /* APIService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIService.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA21 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAA31 /* ComboGenerateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComboGenerateView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -63,6 +65,7 @@
 				AAAAAAAAAAAAAAAAAAAAAA18 /* HealthViewModel.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA19 /* HealthItem.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA20 /* APIService.swift */,
+				AAAAAAAAAAAAAAAAAAAAAA31 /* ComboGenerateView.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA21 /* Assets.xcassets */,
 			);
 			path = HealthApp;
@@ -143,6 +146,7 @@
 				AAAAAAAAAAAAAAAAAAAAAA26 /* HealthViewModel.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA27 /* HealthItem.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA28 /* APIService.swift in Sources */,
+				AAAAAAAAAAAAAAAAAAAAAA30 /* ComboGenerateView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

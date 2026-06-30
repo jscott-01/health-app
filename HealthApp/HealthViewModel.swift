@@ -64,7 +64,12 @@ final class HealthViewModel: ObservableObject {
                 dinner: targetItem.dinner,
                 snack: targetItem.snack,
                 staple: targetItem.staple,
-                showQuantity: targetItem.showQuantity,
+                itemDescription: targetItem.itemDescription,
+                showNutrition: targetItem.showNutrition,
+                calories: targetItem.calories,
+                fat: targetItem.fat,
+                protein: targetItem.protein,
+                carbs: targetItem.carbs,
                 comboItems: targetItem.comboItems,
                 instructions: targetItem.instructions,
                 links: targetItem.links
@@ -85,7 +90,12 @@ final class HealthViewModel: ObservableObject {
                 dinner: targetItem.dinner,
                 snack: targetItem.snack,
                 staple: targetItem.staple,
-                showQuantity: targetItem.showQuantity,
+                itemDescription: targetItem.itemDescription,
+                showNutrition: targetItem.showNutrition,
+                calories: targetItem.calories,
+                fat: targetItem.fat,
+                protein: targetItem.protein,
+                carbs: targetItem.carbs,
                 comboItems: targetItem.comboItems,
                 instructions: targetItem.instructions,
                 links: targetItem.links
@@ -150,7 +160,7 @@ final class HealthViewModel: ObservableObject {
         }
     }
 
-    func rename(_ item: HealthItem, title: String, category: String, meals: Set<String>, staple: Bool, showQuantity: Bool, comboItems: [ComboItem], instructions: [String], links: [ItemLink]) async {
+    func rename(_ item: HealthItem, title: String, category: String, meals: Set<String>, staple: Bool, itemDescription: String, showNutrition: Bool, calories: String, fat: String, protein: String, carbs: String, comboItems: [ComboItem], instructions: [String], links: [ItemLink]) async {
         snapshot()
         do {
             let updated = try await APIService.updateHealth(
@@ -159,7 +169,8 @@ final class HealthViewModel: ObservableObject {
                 lunch: meals.contains("Lunch"),
                 dinner: meals.contains("Dinner"),
                 snack: meals.contains("Snack"),
-                staple: staple, showQuantity: showQuantity,
+                staple: staple, itemDescription: itemDescription, showNutrition: showNutrition,
+                calories: calories, fat: fat, protein: protein, carbs: carbs,
                 comboItems: comboItems, instructions: instructions,
                 links: links
             )

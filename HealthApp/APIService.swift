@@ -5,15 +5,38 @@ struct NutritionResult: Decodable {
     let calories: String
     let fat: String
     let protein: String
-    let netCarbs: String
-    enum CodingKeys: String, CodingKey {
-        case name, calories, fat, protein
-        case netCarbs = "net_carbs"
-    }
+    let carbs: String
 }
 
 struct NutritionEstimateResponse: Decodable {
     let items: [NutritionResult]
+}
+
+struct ComboGenerateRequest: Encodable {
+    let description: String
+    let yieldAmount: String
+    let imageBase64: String?
+    let imageMediaType: String?
+    let url: String?
+
+    enum CodingKeys: String, CodingKey {
+        case description, url
+        case yieldAmount = "yield_amount"
+        case imageBase64 = "image_base64"
+        case imageMediaType = "image_media_type"
+    }
+}
+
+struct ComboGenerateResponse: Decodable {
+    let title: String
+    let comboItems: [ComboItem]
+    let instructions: [String]
+    let links: [ItemLink]
+
+    enum CodingKeys: String, CodingKey {
+        case title, instructions, links
+        case comboItems = "combo_items"
+    }
 }
 
 enum APIError: Error, LocalizedError {
@@ -82,29 +105,30 @@ struct APIService {
         _ item: HealthItem,
         title: String, category: String,
         breakfast: Bool, lunch: Bool, dinner: Bool, snack: Bool,
-        staple: Bool, showNutrition: Bool,
-        calories: String, fat: String, protein: String, netCarbs: String,
+        staple: Bool, itemDescription: String, showNutrition: Bool,
+        calories: String, fat: String, protein: String, carbs: String,
         comboItems: [ComboItem], instructions: [String], links: [ItemLink]
     ) async throws -> HealthItem {
         struct Update: Encodable {
             let title: String; let category: String
             let breakfast: Bool; let lunch: Bool; let dinner: Bool; let snack: Bool
-            let staple: Bool; let showNutrition: Bool
-            let calories: String; let fat: String; let protein: String; let netCarbs: String
+            let staple: Bool; let itemDescription: String; let showNutrition: Bool
+            let calories: String; let fat: String; let protein: String; let carbs: String
             let comboItems: [ComboItem]; let instructions: [String]; let links: [ItemLink]
             enum CodingKeys: String, CodingKey {
                 case title, category, breakfast, lunch, dinner, snack, staple, calories, fat, protein, instructions, links
+                case itemDescription = "description"
                 case showNutrition = "show_nutrition"
-                case netCarbs = "net_carbs"
+                case carbs
                 case comboItems = "combo_items"
             }
         }
         var request = jsonRequest(path: "health/\(item.id)", method: "PATCH")
         request.httpBody = try encoder.encode(
             Update(title: title, category: category, breakfast: breakfast, lunch: lunch,
-                   dinner: dinner, snack: snack, staple: staple, showNutrition: showNutrition,
-                   calories: calories, fat: fat, protein: protein, netCarbs: netCarbs,
-                   comboItems: comboItems, instructions: instructions, links: links)
+                   dinner: dinner, snack: snack, staple: staple, itemDescription: itemDescription,
+                   showNutrition: showNutrition, calories: calories, fat: fat, protein: protein,
+                   carbs: carbs, comboItems: comboItems, instructions: instructions, links: links)
         )
         let (data, response) = try await URLSession.shared.data(for: request)
         try validate(response)
@@ -115,6 +139,14 @@ struct APIService {
         let request = jsonRequest(path: "health/\(item.id)", method: "DELETE")
         let (_, response) = try await URLSession.shared.data(for: request)
         try validate(response)
+    }
+
+    static func generateCombo(_ request: ComboGenerateRequest) async throws -> ComboGenerateResponse {
+        var urlRequest = jsonRequest(path: "combo/generate", method: "POST")
+        urlRequest.httpBody = try encoder.encode(request)
+        let (data, response) = try await URLSession.shared.data(for: urlRequest)
+        try validate(response)
+        return try decode(ComboGenerateResponse.self, from: data)
     }
 
     static func estimateNutrition(for items: [ComboItem]) async throws -> [NutritionResult] {

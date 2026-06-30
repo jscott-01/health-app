@@ -1,8 +1,14 @@
+import ipaddress
 import json
 import os
+import re
+import socket
 from contextlib import asynccontextmanager
+from urllib.parse import urlparse
 
 import anthropic
+import httpx
+import trafilatura
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,7 +16,7 @@ from pydantic import BaseModel
 from sqlmodel import Session, select
 
 from database import get_session, init_db
-from models import Health, HealthCreate, HealthRead, HealthUpdate
+from models import ComboItem, Health, HealthCreate, HealthRead, HealthUpdate, ItemLink
 
 load_dotenv()
 
@@ -99,7 +105,7 @@ class NutritionResult(BaseModel):
     calories: str
     fat: str
     protein: str
-    net_carbs: str
+    carbs: str
 
 class NutritionEstimateResponse(BaseModel):
     items: list[NutritionResult]
@@ -126,7 +132,7 @@ def estimate_nutrition(payload: NutritionEstimateRequest):
                 "provide estimated nutritional values.\n\n"
                 f"Items:\n{items_text}\n\n"
                 "Respond with ONLY a JSON array in this exact format, no other text:\n"
-                '[{"name":"item name","calories":"123","fat":"10","protein":"20","net_carbs":"5"}]\n\n'
+                '[{"name":"item name","calories":"123","fat":"10","protein":"20","carbs":"5"}]\n\n'
                 "Rules:\n"
                 "- All numeric values as strings with no units\n"
                 "- Estimate based on typical nutritional data\n"
@@ -149,4 +155,194 @@ def estimate_nutrition(payload: NutritionEstimateRequest):
 
     return NutritionEstimateResponse(
         items=[NutritionResult(**item) for item in parsed]
+    )
+
+
+# ── Combo generation ──────────────────────────────────────────────────────────
+
+def _validate_url_safety(url: str) -> None:
+    """Reject URLs that resolve to private/loopback addresses (SSRF protection)."""
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        raise HTTPException(status_code=400, detail="URL must use http or https")
+    host = parsed.hostname
+    if not host:
+        raise HTTPException(status_code=400, detail="Invalid URL")
+    try:
+        ip_str = socket.gethostbyname(host)
+        addr = ipaddress.ip_address(ip_str)
+    except socket.gaierror:
+        raise HTTPException(status_code=400, detail="Could not resolve host")
+    if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved or addr.is_multicast:
+        raise HTTPException(status_code=400, detail="URL resolves to a restricted address")
+
+
+def _extract_recipe_jsonld(html: str) -> dict | None:
+    """Return the first schema.org Recipe JSON-LD object found in the HTML, or None."""
+    pattern = re.compile(
+        r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
+        re.DOTALL | re.IGNORECASE,
+    )
+    for match in pattern.finditer(html):
+        try:
+            data = json.loads(match.group(1).strip())
+        except (json.JSONDecodeError, ValueError):
+            continue
+        candidates = data if isinstance(data, list) else [data]
+        for item in candidates:
+            if not isinstance(item, dict):
+                continue
+            item_type = item.get("@type", "")
+            types = item_type if isinstance(item_type, list) else [item_type]
+            if "Recipe" in types:
+                return item
+            for node in item.get("@graph", []):
+                if not isinstance(node, dict):
+                    continue
+                node_type = node.get("@type", "")
+                node_types = node_type if isinstance(node_type, list) else [node_type]
+                if "Recipe" in node_types:
+                    return node
+    return None
+
+
+def _fetch_url_content(url: str) -> tuple[str, bool]:
+    """Fetch URL and extract recipe content. Returns (content, is_structured_jsonld)."""
+    _validate_url_safety(url)
+    try:
+        with httpx.Client(
+            timeout=10.0,
+            follow_redirects=True,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; HealthApp/1.0)"},
+        ) as client:
+            response = client.get(url)
+            response.raise_for_status()
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=400, detail="Request to URL timed out")
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Could not access URL: server returned {e.response.status_code}",
+        )
+    except httpx.RequestError as e:
+        raise HTTPException(status_code=400, detail=f"Could not fetch URL: {e}")
+
+    html = response.text
+    recipe_data = _extract_recipe_jsonld(html)
+    if recipe_data:
+        return json.dumps(recipe_data), True
+
+    content = trafilatura.extract(html, include_links=False, include_tables=False)
+    if not content or not content.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Could not extract recipe content from URL. Try pasting the recipe text into the description field instead.",
+        )
+    return content[:8000], False
+
+
+class ComboGenerateRequest(BaseModel):
+    description: str = ""
+    yield_amount: str = ""
+    image_base64: str | None = None
+    image_media_type: str | None = None
+    url: str | None = None
+
+
+class ComboGenerateResponse(BaseModel):
+    title: str = ""
+    combo_items: list[ComboItem]
+    instructions: list[str]
+    links: list[ItemLink]
+
+
+@app.post("/combo/generate", response_model=ComboGenerateResponse)
+def generate_combo(payload: ComboGenerateRequest):
+    api_key = os.environ.get("ANTHROPIC_API_KEY")
+    if not api_key:
+        raise HTTPException(status_code=500, detail="ANTHROPIC_API_KEY not configured")
+
+    use_sonnet = bool(payload.image_base64)
+    url_content: str | None = None
+    source_url = payload.url.strip() if payload.url else None
+
+    if source_url:
+        url_content, is_structured = _fetch_url_content(source_url)
+        if not is_structured:
+            use_sonnet = True
+
+    model = "claude-sonnet-4-6" if use_sonnet else "claude-haiku-4-5-20251001"
+
+    context_parts = []
+    if payload.description.strip():
+        context_parts.append(f"Description: {payload.description.strip()}")
+    if payload.yield_amount.strip():
+        context_parts.append(f"Yield/servings: {payload.yield_amount.strip()}")
+    if url_content:
+        context_parts.append(f"Recipe source:\n{url_content}")
+
+    user_text = "\n".join(context_parts) if context_parts else "Generate a generic healthy recipe."
+
+    system_prompt = (
+        "You are a nutrition and recipe expert. Based on the provided information, "
+        "generate a structured recipe with ingredients and step-by-step instructions.\n\n"
+        "Respond with ONLY valid JSON in this exact format, no other text:\n"
+        '{"title":"Recipe Name","combo_items":[{"name":"ingredient","quantity":"amount with unit",'
+        '"calories":"number","fat":"number","protein":"number","carbs":"number"}],'
+        '"instructions":["step 1","step 2"]}\n\n'
+        "Rules:\n"
+        "- All nutrition values are per-serving numbers as strings with no units (e.g. \"150\" not \"150g\")\n"
+        "- Use empty string \"\" for any nutrition value you cannot estimate\n"
+        "- Quantities should be per-serving amounts (e.g. \"1 cup\", \"2 tbsp\", \"6 oz\")\n"
+        "- Instructions should be complete, concise steps\n"
+        "- Scale ingredient quantities per serving when yield is specified\n"
+        "- If a recipe source is provided, extract from it faithfully"
+    )
+
+    message_content: list[dict] = []
+    if payload.image_base64:
+        media_type = payload.image_media_type or "image/jpeg"
+        message_content.append({
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": media_type,
+                "data": payload.image_base64,
+            },
+        })
+    message_content.append({"type": "text", "text": user_text})
+
+    client = anthropic.Anthropic(api_key=api_key)
+    message = client.messages.create(
+        model=model,
+        max_tokens=2048,
+        system=system_prompt,
+        messages=[{"role": "user", "content": message_content}],
+    )
+
+    raw = message.content[0].text.strip()
+    if raw.startswith("```"):
+        parts = raw.split("```")
+        raw = parts[1][4:] if parts[1].startswith("json") else parts[1]
+    raw = raw.strip()
+
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=502, detail="AI returned an unparseable response")
+
+    try:
+        combo_items = [ComboItem(**item) for item in parsed.get("combo_items", [])]
+    except Exception:
+        combo_items = []
+
+    links: list[ItemLink] = []
+    if source_url:
+        links.append(ItemLink(url=source_url, title="Recipe Source"))
+
+    return ComboGenerateResponse(
+        title=parsed.get("title", ""),
+        combo_items=combo_items,
+        instructions=parsed.get("instructions", []),
+        links=links,
     )

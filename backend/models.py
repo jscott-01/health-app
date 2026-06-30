@@ -13,7 +13,7 @@ class ComboItem(BaseModel):
     calories: str = ""
     fat: str = ""
     protein: str = ""
-    net_carbs: str = ""
+    carbs: str = ""
 
 
 class ItemLink(BaseModel):
@@ -29,12 +29,13 @@ class HealthBase(SQLModel):
     dinner: bool = False
     snack: bool = False
     staple: bool = False
+    description: str = ""
     show_quantity: bool = False
     show_nutrition: bool = False
     calories: str = ""
     fat: str = ""
     protein: str = ""
-    net_carbs: str = ""
+    carbs: str = ""
 
 
 class Health(HealthBase, table=True):
@@ -64,12 +65,13 @@ class HealthUpdate(SQLModel):
     dinner: Optional[bool] = None
     snack: Optional[bool] = None
     staple: Optional[bool] = None
+    description: Optional[str] = None
     show_quantity: Optional[bool] = None
     show_nutrition: Optional[bool] = None
     calories: Optional[str] = None
     fat: Optional[str] = None
     protein: Optional[str] = None
-    net_carbs: Optional[str] = None
+    carbs: Optional[str] = None
     combo_items: Optional[List[ComboItem]] = None
     instructions: Optional[List[str]] = None
     links: Optional[List[ItemLink]] = None

@@ -8,12 +8,13 @@ struct AddHealthView: View {
     @State private var category = "Item"
     @State private var selectedMeals = Set<String>()
     @State private var staple = false
+    @State private var itemDescription = ""
     @State private var calories = ""
     @State private var fat = ""
     @State private var protein = ""
-    @State private var netCarbs = ""
+    @State private var carbs = ""
     @State private var comboItems: [ComboItem] = []
-    @State private var showNutrition = false
+    @State private var showNutrition = true
     @State private var newComboItem = ComboItem(name: "")
     @State private var editingComboIndex: Int? = nil
     @State private var draftComboItem = ComboItem(name: "")
@@ -38,10 +39,11 @@ struct AddHealthView: View {
                 category: $category,
                 selectedMeals: $selectedMeals,
                 staple: $staple,
+                itemDescription: $itemDescription,
                 calories: $calories,
                 fat: $fat,
                 protein: $protein,
-                netCarbs: $netCarbs,
+                carbs: $carbs,
                 comboItems: $comboItems,
                 showNutrition: $showNutrition,
                 newComboItem: $newComboItem,
@@ -75,11 +77,12 @@ struct AddHealthView: View {
                             dinner: selectedMeals.contains("Dinner"),
                             snack: selectedMeals.contains("Snack"),
                             staple: staple,
+                            itemDescription: category == "Item" ? itemDescription : "",
                             showNutrition: category == "Combo" ? showNutrition : false,
                             calories: category == "Item" ? calories : "",
                             fat: category == "Item" ? fat : "",
                             protein: category == "Item" ? protein : "",
-                            netCarbs: category == "Item" ? netCarbs : "",
+                            carbs: category == "Item" ? carbs : "",
                             comboItems: category == "Combo" ? comboItems : [],
                             instructions: category == "Combo" ? instructions : [],
                             links: links
@@ -101,10 +104,11 @@ struct EditHealthView: View {
     @State private var category: String
     @State private var selectedMeals: Set<String>
     @State private var staple: Bool
+    @State private var itemDescription: String
     @State private var calories: String
     @State private var fat: String
     @State private var protein: String
-    @State private var netCarbs: String
+    @State private var carbs: String
     @State private var comboItems: [ComboItem]
     @State private var showNutrition: Bool
     @State private var newComboItem = ComboItem(name: "")
@@ -122,9 +126,9 @@ struct EditHealthView: View {
     @State private var draftLink = ItemLink()
     @FocusState private var focusedLinkIndex: Int?
 
-    let onSave: (String, String, Set<String>, Bool, Bool, String, String, String, String, [ComboItem], [String], [ItemLink]) async -> Void
+    let onSave: (String, String, Set<String>, Bool, String, Bool, String, String, String, String, [ComboItem], [String], [ItemLink]) async -> Void
 
-    init(item: HealthItem, onSave: @escaping (String, String, Set<String>, Bool, Bool, String, String, String, String, [ComboItem], [String], [ItemLink]) async -> Void) {
+    init(item: HealthItem, onSave: @escaping (String, String, Set<String>, Bool, String, Bool, String, String, String, String, [ComboItem], [String], [ItemLink]) async -> Void) {
         _title    = State(initialValue: item.title)
         _category = State(initialValue: item.category)
         var m = Set<String>()
@@ -134,10 +138,11 @@ struct EditHealthView: View {
         if item.snack     { m.insert("Snack") }
         _selectedMeals  = State(initialValue: m)
         _staple         = State(initialValue: item.staple)
+        _itemDescription = State(initialValue: item.itemDescription)
         _calories       = State(initialValue: item.calories)
         _fat            = State(initialValue: item.fat)
         _protein        = State(initialValue: item.protein)
-        _netCarbs       = State(initialValue: item.netCarbs)
+        _carbs       = State(initialValue: item.carbs)
         _comboItems     = State(initialValue: item.comboItems)
         _showNutrition  = State(initialValue: item.showNutrition)
         _instructions   = State(initialValue: item.instructions)
@@ -152,10 +157,11 @@ struct EditHealthView: View {
                 category: $category,
                 selectedMeals: $selectedMeals,
                 staple: $staple,
+                itemDescription: $itemDescription,
                 calories: $calories,
                 fat: $fat,
                 protein: $protein,
-                netCarbs: $netCarbs,
+                carbs: $carbs,
                 comboItems: $comboItems,
                 showNutrition: $showNutrition,
                 newComboItem: $newComboItem,
@@ -186,11 +192,12 @@ struct EditHealthView: View {
                             await onSave(
                                 t, category, selectedMeals,
                                 staple,
+                                category == "Item" ? itemDescription : "",
                                 category == "Combo" ? showNutrition : false,
                                 category == "Item" ? calories : "",
                                 category == "Item" ? fat : "",
                                 category == "Item" ? protein : "",
-                                category == "Item" ? netCarbs : "",
+                                category == "Item" ? carbs : "",
                                 category == "Combo" ? comboItems : [],
                                 category == "Combo" ? instructions : [],
                                 links
@@ -212,10 +219,11 @@ private struct HealthItemForm: View {
     @Binding var category: String
     @Binding var selectedMeals: Set<String>
     @Binding var staple: Bool
+    @Binding var itemDescription: String
     @Binding var calories: String
     @Binding var fat: String
     @Binding var protein: String
-    @Binding var netCarbs: String
+    @Binding var carbs: String
     @Binding var comboItems: [ComboItem]
     @Binding var showNutrition: Bool
     @Binding var newComboItem: ComboItem
@@ -234,6 +242,8 @@ private struct HealthItemForm: View {
     var focusedLinkIndex: FocusState<Int?>.Binding
 
     @State private var isEstimating = false
+    @State private var isItemEstimating = false
+    @State private var showingGenerate = false
 
     private let meals = ["Breakfast", "Lunch", "Dinner", "Snack"]
 
@@ -284,6 +294,14 @@ private struct HealthItemForm: View {
 
             if category == "Combo" {
                 Section {
+                    Button {
+                        showingGenerate = true
+                    } label: {
+                        Label("Generate with AI", systemImage: "wand.and.stars")
+                    }
+                }
+
+                Section {
                     ForEach(comboItems.indices, id: \.self) { index in
                         if editingComboIndex == index {
                             VStack(spacing: 6) {
@@ -319,7 +337,7 @@ private struct HealthItemForm: View {
                                             .frame(width: 48)
                                             .keyboardType(.decimalPad)
                                         Text("|").foregroundStyle(.secondary)
-                                        TextField("Carbs (g)", text: $draftComboItem.netCarbs)
+                                        TextField("Carbs (g)", text: $draftComboItem.carbs)
                                             .frame(width: 56)
                                             .keyboardType(.decimalPad)
                                         Spacer()
@@ -354,7 +372,7 @@ private struct HealthItemForm: View {
                                         item.calories.isEmpty ? nil : "Cal: \(item.calories)",
                                         item.fat.isEmpty      ? nil : "Fat: \(item.fat)",
                                         item.protein.isEmpty  ? nil : "Pro: \(item.protein)",
-                                        item.netCarbs.isEmpty ? nil : "Carbs: \(item.netCarbs)"
+                                        item.carbs.isEmpty ? nil : "Carbs: \(item.carbs)"
                                     ].compactMap { $0 }
                                     if !parts.isEmpty {
                                         Text(parts.joined(separator: "  "))
@@ -433,7 +451,7 @@ private struct HealthItemForm: View {
                                     .frame(width: 48)
                                     .keyboardType(.decimalPad)
                                 Text("|").foregroundStyle(.secondary)
-                                TextField("Carbs (g)", text: $newComboItem.netCarbs)
+                                TextField("Carbs (g)", text: $newComboItem.carbs)
                                     .frame(width: 56)
                                     .keyboardType(.decimalPad)
                                 Spacer()
@@ -501,18 +519,63 @@ private struct HealthItemForm: View {
 
             if category == "Item" {
                 Section {
+                    TextField("Description (optional)", text: $itemDescription)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+
+                Section {
                     HStack(spacing: 4) {
-                        TextField("Cal", text: $calories)
-                            .keyboardType(.decimalPad)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Cal").font(.caption).foregroundStyle(.secondary)
+                            TextField("", text: $calories).keyboardType(.decimalPad)
+                        }
                         Text("|").foregroundStyle(.secondary)
-                        TextField("Fat (g)", text: $fat)
-                            .keyboardType(.decimalPad)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Fat (g)").font(.caption).foregroundStyle(.secondary)
+                            TextField("", text: $fat).keyboardType(.decimalPad)
+                        }
                         Text("|").foregroundStyle(.secondary)
-                        TextField("Pro (g)", text: $protein)
-                            .keyboardType(.decimalPad)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Pro (g)").font(.caption).foregroundStyle(.secondary)
+                            TextField("", text: $protein).keyboardType(.decimalPad)
+                        }
                         Text("|").foregroundStyle(.secondary)
-                        TextField("Carbs (g)", text: $netCarbs)
-                            .keyboardType(.decimalPad)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Carbs (g)").font(.caption).foregroundStyle(.secondary)
+                            TextField("", text: $carbs).keyboardType(.decimalPad)
+                        }
+                    }
+                } header: {
+                    HStack {
+                        Text("Nutrition")
+                        Spacer().frame(width: 12)
+                        let hasNutrition = !calories.isEmpty || !fat.isEmpty || !protein.isEmpty || !carbs.isEmpty
+                        if hasNutrition {
+                            Button {
+                                calories = ""; fat = ""; protein = ""; carbs = ""
+                            } label: {
+                                Text("Clear")
+                                    .font(.caption)
+                                    .textCase(nil)
+                            }
+                            .disabled(isItemEstimating)
+                        }
+                        Spacer()
+                        if !title.trimmingCharacters(in: .whitespaces).isEmpty {
+                            Button {
+                                Task { await runItemEstimate() }
+                            } label: {
+                                if isItemEstimating {
+                                    ProgressView().scaleEffect(0.7)
+                                } else {
+                                    Text("Estimate")
+                                        .font(.caption)
+                                        .textCase(nil)
+                                }
+                            }
+                            .disabled(isItemEstimating)
+                        }
                     }
                 }
             }
@@ -586,6 +649,23 @@ private struct HealthItemForm: View {
                 }
             }
         }
+        .sheet(isPresented: $showingGenerate) {
+            ComboGenerateView { result in
+                if title.trimmingCharacters(in: .whitespaces).isEmpty {
+                    title = result.title
+                }
+                comboItems = result.comboItems
+                instructions = result.instructions
+                for link in result.links where !links.contains(where: { $0.url == link.url }) {
+                    links.append(link)
+                }
+                if result.comboItems.contains(where: {
+                    !$0.calories.isEmpty || !$0.fat.isEmpty || !$0.protein.isEmpty || !$0.carbs.isEmpty
+                }) {
+                    showNutrition = true
+                }
+            }
+        }
     }
 
     private func addLink() {
@@ -612,7 +692,7 @@ private struct HealthItemForm: View {
             calories: newComboItem.calories.trimmingCharacters(in: .whitespacesAndNewlines),
             fat: newComboItem.fat.trimmingCharacters(in: .whitespacesAndNewlines),
             protein: newComboItem.protein.trimmingCharacters(in: .whitespacesAndNewlines),
-            netCarbs: newComboItem.netCarbs.trimmingCharacters(in: .whitespacesAndNewlines)
+            carbs: newComboItem.carbs.trimmingCharacters(in: .whitespacesAndNewlines)
         ))
         newComboItem = ComboItem(name: "")
     }
@@ -626,7 +706,7 @@ private struct HealthItemForm: View {
                 calories: draftComboItem.calories.trimmingCharacters(in: .whitespacesAndNewlines),
                 fat: draftComboItem.fat.trimmingCharacters(in: .whitespacesAndNewlines),
                 protein: draftComboItem.protein.trimmingCharacters(in: .whitespacesAndNewlines),
-                netCarbs: draftComboItem.netCarbs.trimmingCharacters(in: .whitespacesAndNewlines)
+                carbs: draftComboItem.carbs.trimmingCharacters(in: .whitespacesAndNewlines)
             )
         }
         editingComboIndex = nil
@@ -645,6 +725,20 @@ private struct HealthItemForm: View {
         editingInstructionIndex = nil
     }
 
+    private func runItemEstimate() async {
+        isItemEstimating = true
+        defer { isItemEstimating = false }
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        let item = ComboItem(name: name)
+        guard let results = try? await APIService.estimateNutrition(for: [item]),
+              let result = results.first else { return }
+        calories = result.calories
+        fat = result.fat
+        protein = result.protein
+        carbs = result.carbs
+    }
+
     private func runEstimate() async {
         isEstimating = true
         defer { isEstimating = false }
@@ -654,7 +748,7 @@ private struct HealthItemForm: View {
             comboItems[idx].calories = result.calories
             comboItems[idx].fat = result.fat
             comboItems[idx].protein = result.protein
-            comboItems[idx].netCarbs = result.netCarbs
+            comboItems[idx].carbs = result.carbs
         }
     }
 }

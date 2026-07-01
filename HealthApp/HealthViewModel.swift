@@ -55,25 +55,7 @@ final class HealthViewModel: ObservableObject {
         // Update items present in both but with different data
         for (id, targetItem) in targetMap {
             guard let currentItem = currentMap[id], currentItem != targetItem else { continue }
-            if let updated = try? await APIService.updateHealth(
-                currentItem,
-                title: targetItem.title,
-                category: targetItem.category,
-                breakfast: targetItem.breakfast,
-                lunch: targetItem.lunch,
-                dinner: targetItem.dinner,
-                snack: targetItem.snack,
-                staple: targetItem.staple,
-                itemDescription: targetItem.itemDescription,
-                showNutrition: targetItem.showNutrition,
-                calories: targetItem.calories,
-                fat: targetItem.fat,
-                protein: targetItem.protein,
-                carbs: targetItem.carbs,
-                comboItems: targetItem.comboItems,
-                instructions: targetItem.instructions,
-                links: targetItem.links
-            ) {
+            if let updated = try? await APIService.updateHealth(currentItem, values: NewHealthItem(targetItem)) {
                 if let idx = healths.firstIndex(where: { $0.id == id }) {
                     healths[idx] = updated
                 }
@@ -82,25 +64,7 @@ final class HealthViewModel: ObservableObject {
 
         // Create items present in target but absent from current
         for (id, targetItem) in targetMap where currentMap[id] == nil {
-            let newItem = NewHealthItem(
-                title: targetItem.title,
-                category: targetItem.category,
-                breakfast: targetItem.breakfast,
-                lunch: targetItem.lunch,
-                dinner: targetItem.dinner,
-                snack: targetItem.snack,
-                staple: targetItem.staple,
-                itemDescription: targetItem.itemDescription,
-                showNutrition: targetItem.showNutrition,
-                calories: targetItem.calories,
-                fat: targetItem.fat,
-                protein: targetItem.protein,
-                carbs: targetItem.carbs,
-                comboItems: targetItem.comboItems,
-                instructions: targetItem.instructions,
-                links: targetItem.links
-            )
-            if let created = try? await APIService.createHealth(newItem) {
+            if let created = try? await APIService.createHealth(NewHealthItem(targetItem)) {
                 healths.append(created)
             }
         }
@@ -160,20 +124,10 @@ final class HealthViewModel: ObservableObject {
         }
     }
 
-    func rename(_ item: HealthItem, title: String, category: String, meals: Set<String>, staple: Bool, itemDescription: String, showNutrition: Bool, calories: String, fat: String, protein: String, carbs: String, comboItems: [ComboItem], instructions: [String], links: [ItemLink]) async {
+    func rename(_ item: HealthItem, values: NewHealthItem) async {
         snapshot()
         do {
-            let updated = try await APIService.updateHealth(
-                item, title: title, category: category,
-                breakfast: meals.contains("Breakfast"),
-                lunch: meals.contains("Lunch"),
-                dinner: meals.contains("Dinner"),
-                snack: meals.contains("Snack"),
-                staple: staple, itemDescription: itemDescription, showNutrition: showNutrition,
-                calories: calories, fat: fat, protein: protein, carbs: carbs,
-                comboItems: comboItems, instructions: instructions,
-                links: links
-            )
+            let updated = try await APIService.updateHealth(item, values: values)
             if let index = healths.firstIndex(where: { $0.id == item.id }) {
                 healths[index] = updated
             }

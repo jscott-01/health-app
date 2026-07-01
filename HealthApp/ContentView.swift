@@ -156,14 +156,8 @@ struct ContentView: View {
                     } else {
                         List(selection: $selection) {
                             ForEach(filteredHealths) { health in
-                                HealthRow(health: health, isCondensed: isCondensed) { title, category, meals, staple, itemDescription, showNutrition, calories, fat, protein, carbs, comboItems, instructions, links in
-                                    await viewModel.rename(health, title: title, category: category,
-                                                           meals: meals, staple: staple,
-                                                           itemDescription: itemDescription,
-                                                           showNutrition: showNutrition,
-                                                           calories: calories, fat: fat, protein: protein, carbs: carbs,
-                                                           comboItems: comboItems, instructions: instructions,
-                                                           links: links)
+                                HealthRow(health: health, isCondensed: isCondensed) { values in
+                                    await viewModel.rename(health, values: values)
                                 }
                             }
                             .onDelete(perform: editMode == .inactive ? { offsets in
@@ -250,7 +244,7 @@ struct ContentView: View {
 private struct HealthRow: View {
     let health: HealthItem
     let isCondensed: Bool
-    let onRename: (String, String, Set<String>, Bool, String, Bool, String, String, String, String, [ComboItem], [String], [ItemLink]) async -> Void
+    let onRename: (NewHealthItem) async -> Void
 
     @Environment(\.editMode) private var editMode
     @State private var showingEdit = false
@@ -262,7 +256,8 @@ private struct HealthRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            let hasItemNutrition = !health.calories.isEmpty || !health.fat.isEmpty || !health.protein.isEmpty || !health.carbs.isEmpty
+            let itemNutrition = Nutrition(calories: health.calories, fat: health.fat, protein: health.protein, carbs: health.carbs)
+            let hasItemNutrition = !itemNutrition.isEmpty
 
             // Line 1: title · category badge · pencil
             HStack {
@@ -306,20 +301,12 @@ private struct HealthRow: View {
                                 (health.category == "Item" && (!health.itemDescription.isEmpty || !health.links.isEmpty || hasItemNutrition))
             if editMode?.wrappedValue != .active && (!isCondensed || (isExpanded && hasExpandable)) {
                 HStack(spacing: 6) {
-                    if health.category == "Item" && !isExpanded {
-                        let parts = [
-                            health.calories.isEmpty ? nil : "Cal \(health.calories)",
-                            health.fat.isEmpty      ? nil : "Fat \(health.fat)",
-                            health.protein.isEmpty  ? nil : "Pro \(health.protein)",
-                            health.carbs.isEmpty ? nil : "Carb \(health.carbs)"
-                        ].compactMap { $0 }
-                        if !parts.isEmpty {
-                            Text(parts.joined(separator: ", "))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                        }
+                    if health.category == "Item" && !isExpanded, let summary = itemNutrition.summary() {
+                        Text(summary)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                     if !isCondensed && health.category == "Combo" && !isExpanded && !health.comboItems.isEmpty {
                         Text(health.comboItems.map(\.name).joined(separator: ", "))
@@ -352,23 +339,15 @@ private struct HealthRow: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
-                    if hasItemNutrition {
-                        let nutritionParts = [
-                            health.calories.isEmpty ? nil : "Cal \(health.calories)",
-                            health.fat.isEmpty      ? nil : "Fat \(health.fat)",
-                            health.protein.isEmpty  ? nil : "Pro \(health.protein)",
-                            health.carbs.isEmpty ? nil : "Carb \(health.carbs)"
-                        ].compactMap { $0 }
-                        if !nutritionParts.isEmpty {
-                            if !health.itemDescription.isEmpty { Spacer().frame(height: 8) }
-                            Text("Nutrition")
-                                .font(.subheadline)
-                                .fontWeight(.semibold)
-                                .foregroundStyle(.secondary)
-                            Text(nutritionParts.joined(separator: ", "))
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
+                    if let summary = itemNutrition.summary() {
+                        if !health.itemDescription.isEmpty { Spacer().frame(height: 8) }
+                        Text("Nutrition")
+                            .font(.subheadline)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(.secondary)
+                        Text(summary)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                     }
                     if !health.links.isEmpty {
                         if !health.itemDescription.isEmpty || hasItemNutrition { Spacer().frame(height: 8) }
@@ -418,27 +397,29 @@ private struct HealthRow: View {
                         let totalPro  = activeItems.compactMap { Double($0.protein) }.reduce(0, +) * servings
                         let totalCarb = activeItems.compactMap { Double($0.carbs) }.reduce(0, +) * servings
                         let hasNutrition = activeItems.contains {
-                            !$0.calories.isEmpty || !$0.fat.isEmpty || !$0.protein.isEmpty || !$0.carbs.isEmpty
+                            !Nutrition(calories: $0.calories, fat: $0.fat, protein: $0.protein, carbs: $0.carbs).isEmpty
                         }
                         if health.showNutrition && hasNutrition {
                             let fmt: (Double) -> String = {
                                 let rounded = (($0 * 10).rounded()) / 10
                                 return rounded.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(rounded)) : String(format: "%.1f", rounded)
                             }
-                            let parts = [
-                                totalCal  > 0 ? "Cal \(fmt(totalCal))"   : nil,
-                                totalFat  > 0 ? "Fat \(fmt(totalFat))"   : nil,
-                                totalPro  > 0 ? "Pro \(fmt(totalPro))"   : nil,
-                                totalCarb > 0 ? "Carb \(fmt(totalCarb))" : nil
-                            ].compactMap { $0 }
-                            Text("Nutrition")
-                                .font(.subheadline)
-                                .fontWeight(.semibold)
-                                .foregroundStyle(.secondary)
-                            Text(parts.joined(separator: ", "))
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                            Spacer().frame(height: 8)
+                            let totals = Nutrition(
+                                calories: totalCal  > 0 ? fmt(totalCal)  : "",
+                                fat:      totalFat  > 0 ? fmt(totalFat)  : "",
+                                protein:  totalPro  > 0 ? fmt(totalPro)  : "",
+                                carbs:    totalCarb > 0 ? fmt(totalCarb) : ""
+                            )
+                            if let summary = totals.summary() {
+                                Text("Nutrition")
+                                    .font(.subheadline)
+                                    .fontWeight(.semibold)
+                                    .foregroundStyle(.secondary)
+                                Text(summary)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                Spacer().frame(height: 8)
+                            }
                         }
                         HStack(spacing: 6) {
                             Text("Servings")
@@ -499,8 +480,8 @@ private struct HealthRow: View {
                             .font(.subheadline)
                             .fontWeight(.semibold)
                             .foregroundStyle(.secondary)
-                        ForEach(health.comboItems.indices, id: \.self) { index in
-                            VStack(alignment: .leading, spacing: 0) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(health.comboItems.indices, id: \.self) { index in
                                 if index > 0 {
                                     Divider()
                                         .padding(.vertical, 6)
@@ -613,9 +594,7 @@ private struct HealthRow: View {
             if mode == .active { isExpanded = false }
         }
         .sheet(isPresented: $showingEdit) {
-            EditHealthView(item: health) { title, category, meals, staple, itemDescription, showNutrition, calories, fat, protein, carbs, comboItems, instructions, links in
-                await onRename(title, category, meals, staple, itemDescription, showNutrition, calories, fat, protein, carbs, comboItems, instructions, links)
-            }
+            EditHealthView(item: health, onSave: onRename)
         }
     }
 

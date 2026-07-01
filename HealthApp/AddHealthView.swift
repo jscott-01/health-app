@@ -13,21 +13,12 @@ struct AddHealthView: View {
     @State private var fat = ""
     @State private var protein = ""
     @State private var carbs = ""
-    @State private var comboItems: [ComboItem] = []
     @State private var showNutrition = true
-    @State private var newComboItem = ComboItem(name: "")
-    @State private var editingComboIndex: Int? = nil
-    @State private var draftComboItem = ComboItem(name: "")
+    @State private var comboList = DraftList(blank: ComboItem(name: ""))
     @FocusState private var focusedComboIndex: Int?
-    @State private var instructions: [String] = []
-    @State private var newInstruction = ""
-    @State private var editingInstructionIndex: Int? = nil
-    @State private var draftInstruction = ""
+    @State private var instructionList = DraftList(blank: "")
     @FocusState private var focusedInstructionIndex: Int?
-    @State private var links: [ItemLink] = []
-    @State private var newLink = ItemLink()
-    @State private var editingLinkIndex: Int? = nil
-    @State private var draftLink = ItemLink()
+    @State private var linkList = DraftList(blank: ItemLink())
     @FocusState private var focusedLinkIndex: Int?
 
     let onAdd: (NewHealthItem) async -> Void
@@ -44,21 +35,12 @@ struct AddHealthView: View {
                 fat: $fat,
                 protein: $protein,
                 carbs: $carbs,
-                comboItems: $comboItems,
                 showNutrition: $showNutrition,
-                newComboItem: $newComboItem,
-                editingComboIndex: $editingComboIndex,
-                draftComboItem: $draftComboItem,
+                comboList: $comboList,
                 focusedComboIndex: $focusedComboIndex,
-                instructions: $instructions,
-                newInstruction: $newInstruction,
-                editingInstructionIndex: $editingInstructionIndex,
-                draftInstruction: $draftInstruction,
+                instructionList: $instructionList,
                 focusedInstructionIndex: $focusedInstructionIndex,
-                links: $links,
-                newLink: $newLink,
-                editingLinkIndex: $editingLinkIndex,
-                draftLink: $draftLink,
+                linkList: $linkList,
                 focusedLinkIndex: $focusedLinkIndex
             )
             .navigationTitle("New Entry")
@@ -83,9 +65,9 @@ struct AddHealthView: View {
                             fat: category == "Item" ? fat : "",
                             protein: category == "Item" ? protein : "",
                             carbs: category == "Item" ? carbs : "",
-                            comboItems: category == "Combo" ? comboItems : [],
-                            instructions: category == "Combo" ? instructions : [],
-                            links: links
+                            comboItems: category == "Combo" ? comboList.items : [],
+                            instructions: category == "Combo" ? instructionList.items : [],
+                            links: linkList.items
                         )
                         Task { await onAdd(item); dismiss() }
                     }
@@ -109,26 +91,17 @@ struct EditHealthView: View {
     @State private var fat: String
     @State private var protein: String
     @State private var carbs: String
-    @State private var comboItems: [ComboItem]
     @State private var showNutrition: Bool
-    @State private var newComboItem = ComboItem(name: "")
-    @State private var editingComboIndex: Int? = nil
-    @State private var draftComboItem = ComboItem(name: "")
+    @State private var comboList: DraftList<ComboItem>
     @FocusState private var focusedComboIndex: Int?
-    @State private var instructions: [String]
-    @State private var newInstruction = ""
-    @State private var editingInstructionIndex: Int? = nil
-    @State private var draftInstruction = ""
+    @State private var instructionList: DraftList<String>
     @FocusState private var focusedInstructionIndex: Int?
-    @State private var links: [ItemLink]
-    @State private var newLink = ItemLink()
-    @State private var editingLinkIndex: Int? = nil
-    @State private var draftLink = ItemLink()
+    @State private var linkList: DraftList<ItemLink>
     @FocusState private var focusedLinkIndex: Int?
 
-    let onSave: (String, String, Set<String>, Bool, String, Bool, String, String, String, String, [ComboItem], [String], [ItemLink]) async -> Void
+    let onSave: (NewHealthItem) async -> Void
 
-    init(item: HealthItem, onSave: @escaping (String, String, Set<String>, Bool, String, Bool, String, String, String, String, [ComboItem], [String], [ItemLink]) async -> Void) {
+    init(item: HealthItem, onSave: @escaping (NewHealthItem) async -> Void) {
         _title    = State(initialValue: item.title)
         _category = State(initialValue: item.category)
         var m = Set<String>()
@@ -142,11 +115,11 @@ struct EditHealthView: View {
         _calories       = State(initialValue: item.calories)
         _fat            = State(initialValue: item.fat)
         _protein        = State(initialValue: item.protein)
-        _carbs       = State(initialValue: item.carbs)
-        _comboItems     = State(initialValue: item.comboItems)
+        _carbs          = State(initialValue: item.carbs)
         _showNutrition  = State(initialValue: item.showNutrition)
-        _instructions   = State(initialValue: item.instructions)
-        _links          = State(initialValue: item.links)
+        _comboList       = State(initialValue: DraftList(blank: ComboItem(name: ""), items: item.comboItems))
+        _instructionList = State(initialValue: DraftList(blank: "", items: item.instructions))
+        _linkList        = State(initialValue: DraftList(blank: ItemLink(), items: item.links))
         self.onSave = onSave
     }
 
@@ -162,21 +135,12 @@ struct EditHealthView: View {
                 fat: $fat,
                 protein: $protein,
                 carbs: $carbs,
-                comboItems: $comboItems,
                 showNutrition: $showNutrition,
-                newComboItem: $newComboItem,
-                editingComboIndex: $editingComboIndex,
-                draftComboItem: $draftComboItem,
+                comboList: $comboList,
                 focusedComboIndex: $focusedComboIndex,
-                instructions: $instructions,
-                newInstruction: $newInstruction,
-                editingInstructionIndex: $editingInstructionIndex,
-                draftInstruction: $draftInstruction,
+                instructionList: $instructionList,
                 focusedInstructionIndex: $focusedInstructionIndex,
-                links: $links,
-                newLink: $newLink,
-                editingLinkIndex: $editingLinkIndex,
-                draftLink: $draftLink,
+                linkList: $linkList,
                 focusedLinkIndex: $focusedLinkIndex
             )
             .navigationTitle("Edit Entry")
@@ -188,20 +152,26 @@ struct EditHealthView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let values = NewHealthItem(
+                            title: t,
+                            category: category,
+                            breakfast: selectedMeals.contains("Breakfast"),
+                            lunch: selectedMeals.contains("Lunch"),
+                            dinner: selectedMeals.contains("Dinner"),
+                            snack: selectedMeals.contains("Snack"),
+                            staple: staple,
+                            itemDescription: category == "Item" ? itemDescription : "",
+                            showNutrition: category == "Combo" ? showNutrition : false,
+                            calories: category == "Item" ? calories : "",
+                            fat: category == "Item" ? fat : "",
+                            protein: category == "Item" ? protein : "",
+                            carbs: category == "Item" ? carbs : "",
+                            comboItems: category == "Combo" ? comboList.items : [],
+                            instructions: category == "Combo" ? instructionList.items : [],
+                            links: linkList.items
+                        )
                         Task {
-                            await onSave(
-                                t, category, selectedMeals,
-                                staple,
-                                category == "Item" ? itemDescription : "",
-                                category == "Combo" ? showNutrition : false,
-                                category == "Item" ? calories : "",
-                                category == "Item" ? fat : "",
-                                category == "Item" ? protein : "",
-                                category == "Item" ? carbs : "",
-                                category == "Combo" ? comboItems : [],
-                                category == "Combo" ? instructions : [],
-                                links
-                            )
+                            await onSave(values)
                             dismiss()
                         }
                     }
@@ -224,21 +194,12 @@ private struct HealthItemForm: View {
     @Binding var fat: String
     @Binding var protein: String
     @Binding var carbs: String
-    @Binding var comboItems: [ComboItem]
     @Binding var showNutrition: Bool
-    @Binding var newComboItem: ComboItem
-    @Binding var editingComboIndex: Int?
-    @Binding var draftComboItem: ComboItem
+    @Binding var comboList: DraftList<ComboItem>
     var focusedComboIndex: FocusState<Int?>.Binding
-    @Binding var instructions: [String]
-    @Binding var newInstruction: String
-    @Binding var editingInstructionIndex: Int?
-    @Binding var draftInstruction: String
+    @Binding var instructionList: DraftList<String>
     var focusedInstructionIndex: FocusState<Int?>.Binding
-    @Binding var links: [ItemLink]
-    @Binding var newLink: ItemLink
-    @Binding var editingLinkIndex: Int?
-    @Binding var draftLink: ItemLink
+    @Binding var linkList: DraftList<ItemLink>
     var focusedLinkIndex: FocusState<Int?>.Binding
 
     @State private var isEstimating = false
@@ -302,17 +263,17 @@ private struct HealthItemForm: View {
                 }
 
                 Section {
-                    ForEach(comboItems.indices, id: \.self) { index in
-                        if editingComboIndex == index {
+                    ForEach(comboList.items.indices, id: \.self) { index in
+                        if comboList.editingIndex == index {
                             VStack(spacing: 6) {
                                 HStack {
-                                    TextField("", text: $draftComboItem.name)
+                                    TextField("", text: $comboList.draftItem.name)
                                         .textInputAutocapitalization(.never)
                                         .autocorrectionDisabled()
                                         .focused(focusedComboIndex, equals: index)
                                         .onSubmit { commitComboEdit(at: index) }
                                     Text("|").foregroundStyle(.secondary)
-                                    TextField("Qty", text: $draftComboItem.quantity)
+                                    TextField("Qty", text: $comboList.draftItem.quantity)
                                         .frame(width: 65)
                                         .textInputAutocapitalization(.never)
                                         .autocorrectionDisabled()
@@ -325,19 +286,19 @@ private struct HealthItemForm: View {
                                 }
                                 if showNutrition {
                                     HStack(spacing: 4) {
-                                        TextField("Cal", text: $draftComboItem.calories)
+                                        TextField("Cal", text: $comboList.draftItem.calories)
                                             .frame(width: 48)
                                             .keyboardType(.decimalPad)
                                         Text("|").foregroundStyle(.secondary)
-                                        TextField("Fat (g)", text: $draftComboItem.fat)
+                                        TextField("Fat (g)", text: $comboList.draftItem.fat)
                                             .frame(width: 48)
                                             .keyboardType(.decimalPad)
                                         Text("|").foregroundStyle(.secondary)
-                                        TextField("Pro (g)", text: $draftComboItem.protein)
+                                        TextField("Pro (g)", text: $comboList.draftItem.protein)
                                             .frame(width: 48)
                                             .keyboardType(.decimalPad)
                                         Text("|").foregroundStyle(.secondary)
-                                        TextField("Carbs (g)", text: $draftComboItem.carbs)
+                                        TextField("Carbs (g)", text: $comboList.draftItem.carbs)
                                             .frame(width: 56)
                                             .keyboardType(.decimalPad)
                                         Spacer()
@@ -349,15 +310,15 @@ private struct HealthItemForm: View {
                         } else {
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack {
-                                    Text(comboItems[index].name)
+                                    Text(comboList.items[index].name)
                                     Spacer()
-                                    if !comboItems[index].quantity.isEmpty {
-                                        Text(comboItems[index].quantity)
+                                    if !comboList.items[index].quantity.isEmpty {
+                                        Text(comboList.items[index].quantity)
                                             .foregroundStyle(.secondary)
                                     }
                                     Button {
-                                        draftComboItem = comboItems[index]
-                                        editingComboIndex = index
+                                        comboList.draftItem = comboList.items[index]
+                                        comboList.editingIndex = index
                                         focusedComboIndex.wrappedValue = index
                                     } label: {
                                         Image(systemName: "pencil")
@@ -367,15 +328,10 @@ private struct HealthItemForm: View {
                                     .buttonStyle(.plain)
                                 }
                                 if showNutrition {
-                                    let item = comboItems[index]
-                                    let parts = [
-                                        item.calories.isEmpty ? nil : "Cal: \(item.calories)",
-                                        item.fat.isEmpty      ? nil : "Fat: \(item.fat)",
-                                        item.protein.isEmpty  ? nil : "Pro: \(item.protein)",
-                                        item.carbs.isEmpty ? nil : "Carbs: \(item.carbs)"
-                                    ].compactMap { $0 }
-                                    if !parts.isEmpty {
-                                        Text(parts.joined(separator: "  "))
+                                    let item = comboList.items[index]
+                                    let itemNutrition = Nutrition(calories: item.calories, fat: item.fat, protein: item.protein, carbs: item.carbs)
+                                    if let summary = itemNutrition.summary(labels: ["Cal:", "Fat:", "Pro:", "Carbs:"], separator: "  ") {
+                                        Text(summary)
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                     }
@@ -383,19 +339,19 @@ private struct HealthItemForm: View {
                             }
                             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                 Button(role: .destructive) {
-                                    comboItems.remove(at: index)
+                                    comboList.items.remove(at: index)
                                 } label: {
                                     Label("Delete", systemImage: "trash")
                                 }
                             }
                         }
                     }
-                    .onMove { comboItems.move(fromOffsets: $0, toOffset: $1) }
+                    .onMove { comboList.items.move(fromOffsets: $0, toOffset: $1) }
                 } header: {
                     HStack {
                         Text("Combo Items")
                         Spacer()
-                        if showNutrition && comboItems.contains(where: { !$0.name.isEmpty }) {
+                        if showNutrition && comboList.items.contains(where: { !$0.name.isEmpty }) {
                             Button {
                                 Task { await runEstimate() }
                             } label: {
@@ -424,34 +380,34 @@ private struct HealthItemForm: View {
                 Section {
                     VStack(spacing: 6) {
                         HStack {
-                            TextField("Add item…", text: $newComboItem.name)
+                            TextField("Add item…", text: $comboList.newItem.name)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .onSubmit { addComboItem() }
                             Text("|").foregroundStyle(.secondary)
-                            TextField("Qty", text: $newComboItem.quantity)
+                            TextField("Qty", text: $comboList.newItem.quantity)
                                 .frame(width: 65)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .multilineTextAlignment(.leading)
                             Button("Add", action: addComboItem)
-                                .disabled(newComboItem.name.trimmingCharacters(in: .whitespaces).isEmpty)
+                                .disabled(comboList.newItem.name.trimmingCharacters(in: .whitespaces).isEmpty)
                         }
                         if showNutrition {
                             HStack(spacing: 4) {
-                                TextField("Cal", text: $newComboItem.calories)
+                                TextField("Cal", text: $comboList.newItem.calories)
                                     .frame(width: 48)
                                     .keyboardType(.decimalPad)
                                 Text("|").foregroundStyle(.secondary)
-                                TextField("Fat (g)", text: $newComboItem.fat)
+                                TextField("Fat (g)", text: $comboList.newItem.fat)
                                     .frame(width: 48)
                                     .keyboardType(.decimalPad)
                                 Text("|").foregroundStyle(.secondary)
-                                TextField("Pro (g)", text: $newComboItem.protein)
+                                TextField("Pro (g)", text: $comboList.newItem.protein)
                                     .frame(width: 48)
                                     .keyboardType(.decimalPad)
                                 Text("|").foregroundStyle(.secondary)
-                                TextField("Carbs (g)", text: $newComboItem.carbs)
+                                TextField("Carbs (g)", text: $comboList.newItem.carbs)
                                     .frame(width: 56)
                                     .keyboardType(.decimalPad)
                                 Spacer()
@@ -463,10 +419,10 @@ private struct HealthItemForm: View {
                 }
 
                 Section("Instructions") {
-                    ForEach(instructions.indices, id: \.self) { index in
-                        if editingInstructionIndex == index {
+                    ForEach(instructionList.items.indices, id: \.self) { index in
+                        if instructionList.editingIndex == index {
                             HStack {
-                                TextField("", text: $draftInstruction)
+                                TextField("", text: $instructionList.draftItem)
                                     .textInputAutocapitalization(.never)
                                     .autocorrectionDisabled()
                                     .focused(focusedInstructionIndex, equals: index)
@@ -479,11 +435,11 @@ private struct HealthItemForm: View {
                             }
                         } else {
                             HStack {
-                                Text(instructions[index])
+                                Text(instructionList.items[index])
                                 Spacer()
                                 Button {
-                                    draftInstruction = instructions[index]
-                                    editingInstructionIndex = index
+                                    instructionList.draftItem = instructionList.items[index]
+                                    instructionList.editingIndex = index
                                     focusedInstructionIndex.wrappedValue = index
                                 } label: {
                                     Image(systemName: "pencil")
@@ -494,25 +450,25 @@ private struct HealthItemForm: View {
                             }
                             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                 Button(role: .destructive) {
-                                    instructions.remove(at: index)
+                                    instructionList.items.remove(at: index)
                                 } label: {
                                     Label("Delete", systemImage: "trash")
                                 }
                             }
                         }
                     }
-                    .onMove { instructions.move(fromOffsets: $0, toOffset: $1) }
+                    .onMove { instructionList.items.move(fromOffsets: $0, toOffset: $1) }
                 }
                 .environment(\.editMode, .constant(.active))
 
                 Section {
                     HStack {
-                        TextField("Add instruction…", text: $newInstruction)
+                        TextField("Add instruction…", text: $instructionList.newItem)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .onSubmit { addInstruction() }
                         Button("Add", action: addInstruction)
-                            .disabled(newInstruction.trimmingCharacters(in: .whitespaces).isEmpty)
+                            .disabled(instructionList.newItem.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                 }
             }
@@ -550,7 +506,7 @@ private struct HealthItemForm: View {
                     HStack {
                         Text("Nutrition")
                         Spacer().frame(width: 12)
-                        let hasNutrition = !calories.isEmpty || !fat.isEmpty || !protein.isEmpty || !carbs.isEmpty
+                        let hasNutrition = !Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs).isEmpty
                         if hasNutrition {
                             Button {
                                 calories = ""; fat = ""; protein = ""; carbs = ""
@@ -581,16 +537,16 @@ private struct HealthItemForm: View {
             }
 
             Section("Links") {
-                ForEach(links.indices, id: \.self) { index in
-                    if editingLinkIndex == index {
+                ForEach(linkList.items.indices, id: \.self) { index in
+                    if linkList.editingIndex == index {
                         VStack(spacing: 8) {
-                            TextField("URL", text: $draftLink.url)
+                            TextField("URL", text: $linkList.draftItem.url)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .keyboardType(.URL)
                                 .focused(focusedLinkIndex, equals: index)
                                 .onSubmit { commitLinkEdit(at: index) }
-                            TextField("Title (optional)", text: $draftLink.title)
+                            TextField("Title (optional)", text: $linkList.draftItem.title)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                             HStack {
@@ -606,13 +562,13 @@ private struct HealthItemForm: View {
                             Image(systemName: "link")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                            Text(links[index].title.isEmpty ? links[index].url : links[index].title)
+                            Text(linkList.items[index].title.isEmpty ? linkList.items[index].url : linkList.items[index].title)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                             Spacer()
                             Button {
-                                draftLink = links[index]
-                                editingLinkIndex = index
+                                linkList.draftItem = linkList.items[index]
+                                linkList.editingIndex = index
                                 focusedLinkIndex.wrappedValue = index
                             } label: {
                                 Image(systemName: "pencil")
@@ -623,29 +579,29 @@ private struct HealthItemForm: View {
                         }
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                             Button(role: .destructive) {
-                                links.remove(at: index)
+                                linkList.items.remove(at: index)
                             } label: {
                                 Label("Delete", systemImage: "trash")
                             }
                         }
                     }
                 }
-                .onMove { links.move(fromOffsets: $0, toOffset: $1) }
+                .onMove { linkList.items.move(fromOffsets: $0, toOffset: $1) }
             }
             .environment(\.editMode, .constant(.active))
 
             Section {
                 HStack {
-                    TextField("URL", text: $newLink.url)
+                    TextField("URL", text: $linkList.newItem.url)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
                     Text("|").foregroundStyle(.secondary)
-                    TextField("Title (optional)", text: $newLink.title)
+                    TextField("Title (optional)", text: $linkList.newItem.title)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     Button("Add", action: addLink)
-                        .disabled(newLink.url.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(linkList.newItem.url.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
         }
@@ -654,13 +610,13 @@ private struct HealthItemForm: View {
                 if title.trimmingCharacters(in: .whitespaces).isEmpty {
                     title = result.title
                 }
-                comboItems = result.comboItems
-                instructions = result.instructions
-                for link in result.links where !links.contains(where: { $0.url == link.url }) {
-                    links.append(link)
+                comboList.items = result.comboItems
+                instructionList.items = result.instructions
+                for link in result.links where !linkList.items.contains(where: { $0.url == link.url }) {
+                    linkList.items.append(link)
                 }
                 if result.comboItems.contains(where: {
-                    !$0.calories.isEmpty || !$0.fat.isEmpty || !$0.protein.isEmpty || !$0.carbs.isEmpty
+                    !Nutrition(calories: $0.calories, fat: $0.fat, protein: $0.protein, carbs: $0.carbs).isEmpty
                 }) {
                     showNutrition = true
                 }
@@ -669,60 +625,60 @@ private struct HealthItemForm: View {
     }
 
     private func addLink() {
-        let url = newLink.url.trimmingCharacters(in: .whitespacesAndNewlines)
+        let url = linkList.newItem.url.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !url.isEmpty else { return }
-        links.append(ItemLink(title: newLink.title.trimmingCharacters(in: .whitespacesAndNewlines), url: url))
-        newLink = ItemLink()
+        linkList.items.append(ItemLink(title: linkList.newItem.title.trimmingCharacters(in: .whitespacesAndNewlines), url: url))
+        linkList.newItem = ItemLink()
     }
 
     private func commitLinkEdit(at index: Int) {
-        let url = draftLink.url.trimmingCharacters(in: .whitespacesAndNewlines)
+        let url = linkList.draftItem.url.trimmingCharacters(in: .whitespacesAndNewlines)
         if !url.isEmpty {
-            links[index] = ItemLink(title: draftLink.title.trimmingCharacters(in: .whitespacesAndNewlines), url: url)
+            linkList.items[index] = ItemLink(title: linkList.draftItem.title.trimmingCharacters(in: .whitespacesAndNewlines), url: url)
         }
-        editingLinkIndex = nil
+        linkList.editingIndex = nil
     }
 
     private func addComboItem() {
-        let name = newComboItem.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = comboList.newItem.name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
-        comboItems.append(ComboItem(
+        comboList.items.append(ComboItem(
             name: name,
-            quantity: newComboItem.quantity.trimmingCharacters(in: .whitespacesAndNewlines),
-            calories: newComboItem.calories.trimmingCharacters(in: .whitespacesAndNewlines),
-            fat: newComboItem.fat.trimmingCharacters(in: .whitespacesAndNewlines),
-            protein: newComboItem.protein.trimmingCharacters(in: .whitespacesAndNewlines),
-            carbs: newComboItem.carbs.trimmingCharacters(in: .whitespacesAndNewlines)
+            quantity: comboList.newItem.quantity.trimmingCharacters(in: .whitespacesAndNewlines),
+            calories: comboList.newItem.calories.trimmingCharacters(in: .whitespacesAndNewlines),
+            fat: comboList.newItem.fat.trimmingCharacters(in: .whitespacesAndNewlines),
+            protein: comboList.newItem.protein.trimmingCharacters(in: .whitespacesAndNewlines),
+            carbs: comboList.newItem.carbs.trimmingCharacters(in: .whitespacesAndNewlines)
         ))
-        newComboItem = ComboItem(name: "")
+        comboList.newItem = ComboItem(name: "")
     }
 
     private func commitComboEdit(at index: Int) {
-        let name = draftComboItem.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = comboList.draftItem.name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !name.isEmpty {
-            comboItems[index] = ComboItem(
+            comboList.items[index] = ComboItem(
                 name: name,
-                quantity: draftComboItem.quantity.trimmingCharacters(in: .whitespacesAndNewlines),
-                calories: draftComboItem.calories.trimmingCharacters(in: .whitespacesAndNewlines),
-                fat: draftComboItem.fat.trimmingCharacters(in: .whitespacesAndNewlines),
-                protein: draftComboItem.protein.trimmingCharacters(in: .whitespacesAndNewlines),
-                carbs: draftComboItem.carbs.trimmingCharacters(in: .whitespacesAndNewlines)
+                quantity: comboList.draftItem.quantity.trimmingCharacters(in: .whitespacesAndNewlines),
+                calories: comboList.draftItem.calories.trimmingCharacters(in: .whitespacesAndNewlines),
+                fat: comboList.draftItem.fat.trimmingCharacters(in: .whitespacesAndNewlines),
+                protein: comboList.draftItem.protein.trimmingCharacters(in: .whitespacesAndNewlines),
+                carbs: comboList.draftItem.carbs.trimmingCharacters(in: .whitespacesAndNewlines)
             )
         }
-        editingComboIndex = nil
+        comboList.editingIndex = nil
     }
 
     private func addInstruction() {
-        let t = newInstruction.trimmingCharacters(in: .whitespacesAndNewlines)
+        let t = instructionList.newItem.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
-        instructions.append(t)
-        newInstruction = ""
+        instructionList.items.append(t)
+        instructionList.newItem = ""
     }
 
     private func commitInstructionEdit(at index: Int) {
-        let t = draftInstruction.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !t.isEmpty { instructions[index] = t }
-        editingInstructionIndex = nil
+        let t = instructionList.draftItem.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !t.isEmpty { instructionList.items[index] = t }
+        instructionList.editingIndex = nil
     }
 
     private func runItemEstimate() async {
@@ -742,13 +698,13 @@ private struct HealthItemForm: View {
     private func runEstimate() async {
         isEstimating = true
         defer { isEstimating = false }
-        guard let results = try? await APIService.estimateNutrition(for: comboItems) else { return }
+        guard let results = try? await APIService.estimateNutrition(for: comboList.items) else { return }
         for (idx, result) in results.enumerated() {
-            guard idx < comboItems.count else { break }
-            comboItems[idx].calories = result.calories
-            comboItems[idx].fat = result.fat
-            comboItems[idx].protein = result.protein
-            comboItems[idx].carbs = result.carbs
+            guard idx < comboList.items.count else { break }
+            comboList.items[idx].calories = result.calories
+            comboList.items[idx].fat = result.fat
+            comboList.items[idx].protein = result.protein
+            comboList.items[idx].carbs = result.carbs
         }
     }
 }

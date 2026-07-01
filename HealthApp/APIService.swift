@@ -101,35 +101,9 @@ struct APIService {
         return try decode(HealthItem.self, from: data)
     }
 
-    static func updateHealth(
-        _ item: HealthItem,
-        title: String, category: String,
-        breakfast: Bool, lunch: Bool, dinner: Bool, snack: Bool,
-        staple: Bool, itemDescription: String, showNutrition: Bool,
-        calories: String, fat: String, protein: String, carbs: String,
-        comboItems: [ComboItem], instructions: [String], links: [ItemLink]
-    ) async throws -> HealthItem {
-        struct Update: Encodable {
-            let title: String; let category: String
-            let breakfast: Bool; let lunch: Bool; let dinner: Bool; let snack: Bool
-            let staple: Bool; let itemDescription: String; let showNutrition: Bool
-            let calories: String; let fat: String; let protein: String; let carbs: String
-            let comboItems: [ComboItem]; let instructions: [String]; let links: [ItemLink]
-            enum CodingKeys: String, CodingKey {
-                case title, category, breakfast, lunch, dinner, snack, staple, calories, fat, protein, instructions, links
-                case itemDescription = "description"
-                case showNutrition = "show_nutrition"
-                case carbs
-                case comboItems = "combo_items"
-            }
-        }
+    static func updateHealth(_ item: HealthItem, values: NewHealthItem) async throws -> HealthItem {
         var request = jsonRequest(path: "health/\(item.id)", method: "PATCH")
-        request.httpBody = try encoder.encode(
-            Update(title: title, category: category, breakfast: breakfast, lunch: lunch,
-                   dinner: dinner, snack: snack, staple: staple, itemDescription: itemDescription,
-                   showNutrition: showNutrition, calories: calories, fat: fat, protein: protein,
-                   carbs: carbs, comboItems: comboItems, instructions: instructions, links: links)
-        )
+        request.httpBody = try encoder.encode(values)
         let (data, response) = try await URLSession.shared.data(for: request)
         try validate(response)
         return try decode(HealthItem.self, from: data)

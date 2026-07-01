@@ -15,6 +15,8 @@
 		AAAAAAAAAAAAAAAAAAAAAA28 /* APIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA20 /* APIService.swift */; };
 		AAAAAAAAAAAAAAAAAAAAAA29 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA21 /* Assets.xcassets */; };
 		AAAAAAAAAAAAAAAAAAAAAA30 /* ComboGenerateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA31 /* ComboGenerateView.swift */; };
+		AAAAAAAAAAAAAAAAAAAAAA34 /* Nutrition.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA32 /* Nutrition.swift */; };
+		AAAAAAAAAAAAAAAAAAAAAA35 /* DraftList.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA33 /* DraftList.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -27,6 +29,8 @@
 		AAAAAAAAAAAAAAAAAAAAAA20 /* APIService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIService.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA21 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA31 /* ComboGenerateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComboGenerateView.swift; sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAA32 /* Nutrition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Nutrition.swift; sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAA33 /* DraftList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DraftList.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -66,6 +70,8 @@
 				AAAAAAAAAAAAAAAAAAAAAA19 /* HealthItem.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA20 /* APIService.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA31 /* ComboGenerateView.swift */,
+				AAAAAAAAAAAAAAAAAAAAAA32 /* Nutrition.swift */,
+				AAAAAAAAAAAAAAAAAAAAAA33 /* DraftList.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA21 /* Assets.xcassets */,
 			);
 			path = HealthApp;
@@ -147,6 +153,8 @@
 				AAAAAAAAAAAAAAAAAAAAAA27 /* HealthItem.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA28 /* APIService.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA30 /* ComboGenerateView.swift in Sources */,
+				AAAAAAAAAAAAAAAAAAAAAA34 /* Nutrition.swift in Sources */,
+				AAAAAAAAAAAAAAAAAAAAAA35 /* DraftList.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

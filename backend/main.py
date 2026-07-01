@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from sqlmodel import Session, select
 
 from database import get_session, init_db
-from models import ComboItem, Health, HealthCreate, HealthRead, HealthUpdate, ItemLink
+from models import ComboItem, Health, HealthCreate, HealthRead, HealthUpdate, ItemLink, NutritionFields
 
 load_dotenv()
 
@@ -100,15 +100,24 @@ class NutritionInput(BaseModel):
 class NutritionEstimateRequest(BaseModel):
     items: list[NutritionInput]
 
-class NutritionResult(BaseModel):
+class NutritionResult(NutritionFields):
     name: str
-    calories: str
-    fat: str
-    protein: str
-    carbs: str
 
 class NutritionEstimateResponse(BaseModel):
     items: list[NutritionResult]
+
+
+def _parse_ai_json(message) -> dict | list:
+    """Strip an optional markdown code fence from a Claude response and parse it as JSON."""
+    raw = message.content[0].text.strip()
+    if raw.startswith("```"):
+        parts = raw.split("```")
+        raw = parts[1][4:] if parts[1].startswith("json") else parts[1]
+    raw = raw.strip()
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=502, detail="AI returned an unparseable response")
 
 
 @app.post("/nutrition/estimate", response_model=NutritionEstimateResponse)
@@ -142,16 +151,7 @@ def estimate_nutrition(payload: NutritionEstimateRequest):
         }]
     )
 
-    raw = message.content[0].text.strip()
-    if raw.startswith("```"):
-        parts = raw.split("```")
-        raw = parts[1][4:] if parts[1].startswith("json") else parts[1]
-    raw = raw.strip()
-
-    try:
-        parsed = json.loads(raw)
-    except json.JSONDecodeError:
-        raise HTTPException(status_code=502, detail="AI returned unparseable response")
+    parsed = _parse_ai_json(message)
 
     return NutritionEstimateResponse(
         items=[NutritionResult(**item) for item in parsed]
@@ -320,16 +320,7 @@ def generate_combo(payload: ComboGenerateRequest):
         messages=[{"role": "user", "content": message_content}],
     )
 
-    raw = message.content[0].text.strip()
-    if raw.startswith("```"):
-        parts = raw.split("```")
-        raw = parts[1][4:] if parts[1].startswith("json") else parts[1]
-    raw = raw.strip()
-
-    try:
-        parsed = json.loads(raw)
-    except json.JSONDecodeError:
-        raise HTTPException(status_code=502, detail="AI returned an unparseable response")
+    parsed = _parse_ai_json(message)
 
     try:
         combo_items = [ComboItem(**item) for item in parsed.get("combo_items", [])]

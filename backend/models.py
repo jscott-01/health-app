@@ -7,13 +7,23 @@ from sqlalchemy.types import JSON
 from sqlmodel import SQLModel, Field
 
 
-class ComboItem(BaseModel):
-    name: str
-    quantity: str = ""
+class NutritionFields(BaseModel):
     calories: str = ""
     fat: str = ""
     protein: str = ""
     carbs: str = ""
+
+
+class OptionalNutritionFields(BaseModel):
+    calories: Optional[str] = None
+    fat: Optional[str] = None
+    protein: Optional[str] = None
+    carbs: Optional[str] = None
+
+
+class ComboItem(NutritionFields):
+    name: str
+    quantity: str = ""
 
 
 class ItemLink(BaseModel):
@@ -21,7 +31,7 @@ class ItemLink(BaseModel):
     url: str
 
 
-class HealthBase(SQLModel):
+class HealthBase(NutritionFields, SQLModel):
     title: str
     category: str = "Item"
     breakfast: bool = False
@@ -32,10 +42,6 @@ class HealthBase(SQLModel):
     description: str = ""
     show_quantity: bool = False
     show_nutrition: bool = False
-    calories: str = ""
-    fat: str = ""
-    protein: str = ""
-    carbs: str = ""
 
 
 class Health(HealthBase, table=True):
@@ -56,7 +62,7 @@ class HealthCreate(HealthBase):
     links: List[ItemLink] = []
 
 
-class HealthUpdate(SQLModel):
+class HealthUpdate(OptionalNutritionFields, SQLModel):
     """Body for PATCH /health/{id} — all fields optional."""
     title: Optional[str] = None
     category: Optional[str] = None
@@ -68,10 +74,6 @@ class HealthUpdate(SQLModel):
     description: Optional[str] = None
     show_quantity: Optional[bool] = None
     show_nutrition: Optional[bool] = None
-    calories: Optional[str] = None
-    fat: Optional[str] = None
-    protein: Optional[str] = None
-    carbs: Optional[str] = None
     combo_items: Optional[List[ComboItem]] = None
     instructions: Optional[List[str]] = None
     links: Optional[List[ItemLink]] = None

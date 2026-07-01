@@ -111,3 +111,27 @@ struct NewHealthItem: Codable {
         case comboItems = "combo_items"
     }
 }
+
+extension NewHealthItem {
+    /// Carries an existing item's values into a create/update request body.
+    init(_ item: HealthItem) {
+        self.init(
+            title: item.title,
+            category: item.category,
+            breakfast: item.breakfast,
+            lunch: item.lunch,
+            dinner: item.dinner,
+            snack: item.snack,
+            staple: item.staple,
+            itemDescription: item.itemDescription,
+            showNutrition: item.showNutrition,
+            calories: item.calories,
+            fat: item.fat,
+            protein: item.protein,
+            carbs: item.carbs,
+            comboItems: item.comboItems,
+            instructions: item.instructions,
+            links: item.links
+        )
+    }
+}

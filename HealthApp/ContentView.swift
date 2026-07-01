@@ -483,7 +483,9 @@ private struct HealthRow: View {
                         VStack(alignment: .leading, spacing: 0) {
                             ForEach(health.comboItems.indices, id: \.self) { index in
                                 if index > 0 {
-                                    Divider()
+                                    Rectangle()
+                                        .fill(Color(uiColor: .separator))
+                                        .frame(height: 1)
                                         .padding(.vertical, 6)
                                 }
                                 Button {

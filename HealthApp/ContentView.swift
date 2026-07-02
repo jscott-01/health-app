@@ -419,7 +419,9 @@ private struct HealthRow: View {
                                         .truncationMode(.tail)
                                 }
                                 .foregroundStyle(.blue)
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -633,7 +635,9 @@ private struct HealthRow: View {
                                             .truncationMode(.tail)
                                     }
                                     .foregroundStyle(.blue)
+                                    .contentShape(Rectangle())
                                 }
+                                .buttonStyle(.plain)
                             }
                         }
                     }

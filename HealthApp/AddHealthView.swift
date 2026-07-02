@@ -227,6 +227,10 @@ private struct HealthItemForm: View {
     @State private var itemNutritionKey = ""
     @State private var itemNutritionKeySeeded = false
 
+    /// "usda" or "estimated" from the last Estimate call — cleared whenever the nutrition
+    /// fields are edited manually. Unknown ("") for nutrition loaded from a saved record.
+    @State private var itemNutritionSource = ""
+
     private let meals = ["Breakfast", "Lunch", "Dinner", "Snack"]
 
     var body: some View {
@@ -344,6 +348,11 @@ private struct HealthItemForm: View {
                                     }
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
+                                    if !comboList.draftItem.nutritionSource.isEmpty {
+                                        Text(comboList.draftItem.nutritionSource == "usda" ? "Source: USDA FoodData Central" : "Source: AI estimate")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
                             }
                         } else {
@@ -541,6 +550,11 @@ private struct HealthItemForm: View {
                             TextField("", text: $carbs).keyboardType(.decimalPad)
                         }
                     }
+                    if !itemNutritionSource.isEmpty {
+                        Text(itemNutritionSource == "usda" ? "Source: USDA FoodData Central" : "Source: AI estimate")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 } header: {
                     HStack {
                         Text("Nutrition")
@@ -696,6 +710,11 @@ private struct HealthItemForm: View {
             guard itemNutritionKeySeeded else { return }
             let hasNutrition = !Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs).isEmpty
             itemNutritionKey = hasNutrition ? title.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+            // Only a manual edit clears the known source — runItemEstimate() sets its own
+            // source right after writing these same fields, while isItemEstimating is still true.
+            if !isItemEstimating {
+                itemNutritionSource = ""
+            }
         }
     }
 
@@ -749,6 +768,12 @@ private struct HealthItemForm: View {
             let previous = comboList.items[index]
             let pairingUnchanged = previous.name == name && previous.quantity == quantity
             let nutritionKey = pairingUnchanged ? (hasNutrition ? "\(name)|\(quantity)" : "") : previous.nutritionKey
+            // Keep the known source only if nothing about this item's nutrition actually changed —
+            // any manual edit to the numbers or the name/quantity makes the prior source stale.
+            let nutritionUnchanged = pairingUnchanged
+                && previous.calories == calories && previous.fat == fat
+                && previous.protein == protein && previous.carbs == carbs
+            let nutritionSource = nutritionUnchanged ? previous.nutritionSource : ""
             comboList.items[index] = ComboItem(
                 name: name,
                 quantity: quantity,
@@ -756,7 +781,8 @@ private struct HealthItemForm: View {
                 fat: fat,
                 protein: protein,
                 carbs: carbs,
-                nutritionKey: nutritionKey
+                nutritionKey: nutritionKey,
+                nutritionSource: nutritionSource
             )
         }
         comboList.editingIndex = nil
@@ -801,6 +827,7 @@ private struct HealthItemForm: View {
         protein = result.protein
         carbs = result.carbs
         itemNutritionKey = name
+        itemNutritionSource = result.source
     }
 
     private func runEstimate() async {
@@ -823,6 +850,7 @@ private struct HealthItemForm: View {
             comboList.items[idx].protein = result.protein
             comboList.items[idx].carbs = result.carbs
             comboList.items[idx].nutritionKey = "\(comboList.items[idx].name)|\(comboList.items[idx].quantity)"
+            comboList.items[idx].nutritionSource = result.source
         }
     }
 }

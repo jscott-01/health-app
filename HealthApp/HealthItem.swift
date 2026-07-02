@@ -13,7 +13,11 @@ struct ComboItem: Codable, Hashable {
     /// skip items whose name/quantity haven't changed since nutrition was last set.
     var nutritionKey: String = ""
 
-    init(name: String, quantity: String = "", calories: String = "", fat: String = "", protein: String = "", carbs: String = "", nutritionKey: String = "") {
+    /// "usda" or "estimated" — set by the last Estimate call, cleared on manual edits.
+    /// Not persisted to the backend; unknown ("") for nutrition loaded from a saved record.
+    var nutritionSource: String = ""
+
+    init(name: String, quantity: String = "", calories: String = "", fat: String = "", protein: String = "", carbs: String = "", nutritionKey: String = "", nutritionSource: String = "") {
         self.name = name
         self.quantity = quantity
         self.calories = calories
@@ -21,6 +25,7 @@ struct ComboItem: Codable, Hashable {
         self.protein = protein
         self.carbs = carbs
         self.nutritionKey = nutritionKey
+        self.nutritionSource = nutritionSource
     }
 
     enum CodingKeys: String, CodingKey {

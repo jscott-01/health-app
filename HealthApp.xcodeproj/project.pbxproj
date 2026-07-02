@@ -17,6 +17,7 @@
 		AAAAAAAAAAAAAAAAAAAAAA30 /* ComboGenerateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA31 /* ComboGenerateView.swift */; };
 		AAAAAAAAAAAAAAAAAAAAAA34 /* Nutrition.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA32 /* Nutrition.swift */; };
 		AAAAAAAAAAAAAAAAAAAAAA35 /* DraftList.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA33 /* DraftList.swift */; };
+		AAAAAAAAAAAAAAAAAAAAAA36 /* FlowLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA37 /* FlowLayout.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -31,6 +32,7 @@
 		AAAAAAAAAAAAAAAAAAAAAA31 /* ComboGenerateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComboGenerateView.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA32 /* Nutrition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Nutrition.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA33 /* DraftList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DraftList.swift; sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAA37 /* FlowLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowLayout.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -72,6 +74,7 @@
 				AAAAAAAAAAAAAAAAAAAAAA31 /* ComboGenerateView.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA32 /* Nutrition.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA33 /* DraftList.swift */,
+				AAAAAAAAAAAAAAAAAAAAAA37 /* FlowLayout.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA21 /* Assets.xcassets */,
 			);
 			path = HealthApp;
@@ -155,6 +158,7 @@
 				AAAAAAAAAAAAAAAAAAAAAA30 /* ComboGenerateView.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA34 /* Nutrition.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA35 /* DraftList.swift in Sources */,
+				AAAAAAAAAAAAAAAAAAAAAA36 /* FlowLayout.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

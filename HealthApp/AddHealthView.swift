@@ -20,7 +20,9 @@ struct AddHealthView: View {
     @FocusState private var focusedInstructionIndex: Int?
     @State private var linkList = DraftList(blank: ItemLink())
     @FocusState private var focusedLinkIndex: Int?
+    @State private var tags: [String] = []
 
+    let availableTags: [String]
     let onAdd: (NewHealthItem) async -> Void
 
     var body: some View {
@@ -41,7 +43,9 @@ struct AddHealthView: View {
                 instructionList: $instructionList,
                 focusedInstructionIndex: $focusedInstructionIndex,
                 linkList: $linkList,
-                focusedLinkIndex: $focusedLinkIndex
+                focusedLinkIndex: $focusedLinkIndex,
+                tags: $tags,
+                availableTags: availableTags
             )
             .navigationTitle("New Entry")
             .navigationBarTitleDisplayMode(.inline)
@@ -67,7 +71,8 @@ struct AddHealthView: View {
                             carbs: category == "Item" ? carbs : "",
                             comboItems: category == "Combo" ? comboList.items : [],
                             instructions: category == "Combo" ? instructionList.items : [],
-                            links: linkList.items
+                            links: linkList.items,
+                            tags: tags
                         )
                         Task { await onAdd(item); dismiss() }
                     }
@@ -98,10 +103,12 @@ struct EditHealthView: View {
     @FocusState private var focusedInstructionIndex: Int?
     @State private var linkList: DraftList<ItemLink>
     @FocusState private var focusedLinkIndex: Int?
+    @State private var tags: [String]
 
+    let availableTags: [String]
     let onSave: (NewHealthItem) async -> Void
 
-    init(item: HealthItem, onSave: @escaping (NewHealthItem) async -> Void) {
+    init(item: HealthItem, availableTags: [String], onSave: @escaping (NewHealthItem) async -> Void) {
         _title    = State(initialValue: item.title)
         _category = State(initialValue: item.category)
         var m = Set<String>()
@@ -120,6 +127,8 @@ struct EditHealthView: View {
         _comboList       = State(initialValue: DraftList(blank: ComboItem(name: ""), items: item.comboItems))
         _instructionList = State(initialValue: DraftList(blank: "", items: item.instructions))
         _linkList        = State(initialValue: DraftList(blank: ItemLink(), items: item.links))
+        _tags            = State(initialValue: item.tags)
+        self.availableTags = availableTags
         self.onSave = onSave
     }
 
@@ -141,7 +150,9 @@ struct EditHealthView: View {
                 instructionList: $instructionList,
                 focusedInstructionIndex: $focusedInstructionIndex,
                 linkList: $linkList,
-                focusedLinkIndex: $focusedLinkIndex
+                focusedLinkIndex: $focusedLinkIndex,
+                tags: $tags,
+                availableTags: availableTags
             )
             .navigationTitle("Edit Entry")
             .navigationBarTitleDisplayMode(.inline)
@@ -168,7 +179,8 @@ struct EditHealthView: View {
                             carbs: category == "Item" ? carbs : "",
                             comboItems: category == "Combo" ? comboList.items : [],
                             instructions: category == "Combo" ? instructionList.items : [],
-                            links: linkList.items
+                            links: linkList.items,
+                            tags: tags
                         )
                         Task {
                             await onSave(values)
@@ -201,10 +213,19 @@ private struct HealthItemForm: View {
     var focusedInstructionIndex: FocusState<Int?>.Binding
     @Binding var linkList: DraftList<ItemLink>
     var focusedLinkIndex: FocusState<Int?>.Binding
+    @Binding var tags: [String]
+    let availableTags: [String]
 
     @State private var isEstimating = false
     @State private var isItemEstimating = false
     @State private var showingGenerate = false
+    @State private var newTagText = ""
+
+    /// Snapshot of the item's title from when its nutrition was last filled in (AI estimate or
+    /// manual entry). Lets the item-level Estimate button skip re-querying when the title hasn't
+    /// changed since. Seeded from existing data once, on first appearance.
+    @State private var itemNutritionKey = ""
+    @State private var itemNutritionKeySeeded = false
 
     private let meals = ["Breakfast", "Lunch", "Dinner", "Snack"]
 
@@ -301,6 +322,24 @@ private struct HealthItemForm: View {
                                         TextField("Carbs (g)", text: $comboList.draftItem.carbs)
                                             .frame(width: 56)
                                             .keyboardType(.decimalPad)
+                                        if !Nutrition(
+                                            calories: comboList.draftItem.calories,
+                                            fat: comboList.draftItem.fat,
+                                            protein: comboList.draftItem.protein,
+                                            carbs: comboList.draftItem.carbs
+                                        ).isEmpty {
+                                            Button {
+                                                comboList.draftItem.calories = ""
+                                                comboList.draftItem.fat = ""
+                                                comboList.draftItem.protein = ""
+                                                comboList.draftItem.carbs = ""
+                                            } label: {
+                                                Text("Clear")
+                                                    .foregroundStyle(.blue)
+                                            }
+                                            .buttonStyle(.plain)
+                                            .padding(.leading, 8)
+                                        }
                                         Spacer()
                                     }
                                     .font(.caption)
@@ -475,7 +514,7 @@ private struct HealthItemForm: View {
 
             if category == "Item" {
                 Section {
-                    TextField("Description (optional)", text: $itemDescription)
+                    TextField("Description (optional)", text: $itemDescription, axis: .vertical)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 }
@@ -505,7 +544,7 @@ private struct HealthItemForm: View {
                 } header: {
                     HStack {
                         Text("Nutrition")
-                        Spacer().frame(width: 12)
+                        Spacer().frame(width: 15)
                         let hasNutrition = !Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs).isEmpty
                         if hasNutrition {
                             Button {
@@ -604,6 +643,32 @@ private struct HealthItemForm: View {
                         .disabled(linkList.newItem.url.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
+
+            Section("Tags") {
+                let tagOptions = Array(Set(availableTags + tags)).sorted()
+                ForEach(tagOptions, id: \.self) { tag in
+                    Button {
+                        if tags.contains(tag) { tags.removeAll { $0 == tag } }
+                        else { tags.append(tag) }
+                    } label: {
+                        HStack {
+                            Text(tag)
+                            Spacer()
+                            Image(systemName: tags.contains(tag) ? "checkmark.square.fill" : "square")
+                                .foregroundStyle(tags.contains(tag) ? .blue : .secondary)
+                        }
+                    }
+                    .foregroundStyle(.primary)
+                }
+                HStack {
+                    TextField("New tag…", text: $newTagText)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onSubmit(addTag)
+                    Button("Add", action: addTag)
+                        .disabled(newTagText.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
         }
         .sheet(isPresented: $showingGenerate) {
             ComboGenerateView { result in
@@ -615,12 +680,22 @@ private struct HealthItemForm: View {
                 for link in result.links where !linkList.items.contains(where: { $0.url == link.url }) {
                     linkList.items.append(link)
                 }
-                if result.comboItems.contains(where: {
-                    !Nutrition(calories: $0.calories, fat: $0.fat, protein: $0.protein, carbs: $0.carbs).isEmpty
-                }) {
+                if !result.comboItems.isEmpty {
                     showNutrition = true
+                    Task { await runEstimate() }
                 }
             }
+        }
+        .onAppear {
+            guard !itemNutritionKeySeeded else { return }
+            itemNutritionKeySeeded = true
+            let hasNutrition = !Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs).isEmpty
+            itemNutritionKey = hasNutrition ? title.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        }
+        .onChange(of: "\(calories)|\(fat)|\(protein)|\(carbs)") { _, _ in
+            guard itemNutritionKeySeeded else { return }
+            let hasNutrition = !Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs).isEmpty
+            itemNutritionKey = hasNutrition ? title.trimmingCharacters(in: .whitespacesAndNewlines) : ""
         }
     }
 
@@ -642,13 +717,20 @@ private struct HealthItemForm: View {
     private func addComboItem() {
         let name = comboList.newItem.name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
+        let quantity = comboList.newItem.quantity.trimmingCharacters(in: .whitespacesAndNewlines)
+        let calories = comboList.newItem.calories.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fat = comboList.newItem.fat.trimmingCharacters(in: .whitespacesAndNewlines)
+        let protein = comboList.newItem.protein.trimmingCharacters(in: .whitespacesAndNewlines)
+        let carbs = comboList.newItem.carbs.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasNutrition = !Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs).isEmpty
         comboList.items.append(ComboItem(
             name: name,
-            quantity: comboList.newItem.quantity.trimmingCharacters(in: .whitespacesAndNewlines),
-            calories: comboList.newItem.calories.trimmingCharacters(in: .whitespacesAndNewlines),
-            fat: comboList.newItem.fat.trimmingCharacters(in: .whitespacesAndNewlines),
-            protein: comboList.newItem.protein.trimmingCharacters(in: .whitespacesAndNewlines),
-            carbs: comboList.newItem.carbs.trimmingCharacters(in: .whitespacesAndNewlines)
+            quantity: quantity,
+            calories: calories,
+            fat: fat,
+            protein: protein,
+            carbs: carbs,
+            nutritionKey: hasNutrition ? "\(name)|\(quantity)" : ""
         ))
         comboList.newItem = ComboItem(name: "")
     }
@@ -656,16 +738,38 @@ private struct HealthItemForm: View {
     private func commitComboEdit(at index: Int) {
         let name = comboList.draftItem.name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !name.isEmpty {
+            let quantity = comboList.draftItem.quantity.trimmingCharacters(in: .whitespacesAndNewlines)
+            let calories = comboList.draftItem.calories.trimmingCharacters(in: .whitespacesAndNewlines)
+            let fat = comboList.draftItem.fat.trimmingCharacters(in: .whitespacesAndNewlines)
+            let protein = comboList.draftItem.protein.trimmingCharacters(in: .whitespacesAndNewlines)
+            let carbs = comboList.draftItem.carbs.trimmingCharacters(in: .whitespacesAndNewlines)
+            let hasNutrition = !Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs).isEmpty
+            // Only treat nutrition as freshly confirmed if the name/quantity pairing didn't
+            // change in this edit — otherwise carry the old (now-stale) key so Estimate re-checks it.
+            let previous = comboList.items[index]
+            let pairingUnchanged = previous.name == name && previous.quantity == quantity
+            let nutritionKey = pairingUnchanged ? (hasNutrition ? "\(name)|\(quantity)" : "") : previous.nutritionKey
             comboList.items[index] = ComboItem(
                 name: name,
-                quantity: comboList.draftItem.quantity.trimmingCharacters(in: .whitespacesAndNewlines),
-                calories: comboList.draftItem.calories.trimmingCharacters(in: .whitespacesAndNewlines),
-                fat: comboList.draftItem.fat.trimmingCharacters(in: .whitespacesAndNewlines),
-                protein: comboList.draftItem.protein.trimmingCharacters(in: .whitespacesAndNewlines),
-                carbs: comboList.draftItem.carbs.trimmingCharacters(in: .whitespacesAndNewlines)
+                quantity: quantity,
+                calories: calories,
+                fat: fat,
+                protein: protein,
+                carbs: carbs,
+                nutritionKey: nutritionKey
             )
         }
         comboList.editingIndex = nil
+    }
+
+    private func addTag() {
+        let t = newTagText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, !tags.contains(where: { $0.caseInsensitiveCompare(t) == .orderedSame }) else {
+            newTagText = ""
+            return
+        }
+        tags.append(t)
+        newTagText = ""
     }
 
     private func addInstruction() {
@@ -682,10 +786,13 @@ private struct HealthItemForm: View {
     }
 
     private func runItemEstimate() async {
-        isItemEstimating = true
-        defer { isItemEstimating = false }
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
+        let hasNutrition = !Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs).isEmpty
+        guard !hasNutrition || itemNutritionKey != name else { return }
+
+        isItemEstimating = true
+        defer { isItemEstimating = false }
         let item = ComboItem(name: name)
         guard let results = try? await APIService.estimateNutrition(for: [item]),
               let result = results.first else { return }
@@ -693,18 +800,29 @@ private struct HealthItemForm: View {
         fat = result.fat
         protein = result.protein
         carbs = result.carbs
+        itemNutritionKey = name
     }
 
     private func runEstimate() async {
+        let staleIndices = comboList.items.indices.filter { idx in
+            let item = comboList.items[idx]
+            let hasNutrition = !Nutrition(calories: item.calories, fat: item.fat, protein: item.protein, carbs: item.carbs).isEmpty
+            return !hasNutrition || item.nutritionKey != "\(item.name)|\(item.quantity)"
+        }
+        guard !staleIndices.isEmpty else { return }
+
         isEstimating = true
         defer { isEstimating = false }
-        guard let results = try? await APIService.estimateNutrition(for: comboList.items) else { return }
-        for (idx, result) in results.enumerated() {
-            guard idx < comboList.items.count else { break }
+        let targets = staleIndices.map { comboList.items[$0] }
+        guard let results = try? await APIService.estimateNutrition(for: targets) else { return }
+        for (offset, result) in results.enumerated() {
+            guard offset < staleIndices.count else { break }
+            let idx = staleIndices[offset]
             comboList.items[idx].calories = result.calories
             comboList.items[idx].fat = result.fat
             comboList.items[idx].protein = result.protein
             comboList.items[idx].carbs = result.carbs
+            comboList.items[idx].nutritionKey = "\(comboList.items[idx].name)|\(comboList.items[idx].quantity)"
         }
     }
 }

@@ -132,8 +132,8 @@ def estimate_nutrition(payload: NutritionEstimateRequest):
 
     client = anthropic.Anthropic(api_key=api_key)
     message = client.messages.create(
-        model="claude-haiku-4-5-20251001",
-        max_tokens=512,
+        model="claude-sonnet-4-6",
+        max_tokens=2048,
         messages=[{
             "role": "user",
             "content": (
@@ -283,19 +283,28 @@ def generate_combo(payload: ComboGenerateRequest):
 
     user_text = "\n".join(context_parts) if context_parts else "Generate a generic healthy recipe."
 
+    if source_url and not payload.yield_amount.strip():
+        # A recipe source was given and the user didn't ask for a different yield —
+        # follow the source's own quantities/servings exactly rather than scaling down.
+        quantity_rule = (
+            "- Use the ingredient quantities and yield exactly as given in the recipe source — "
+            "do not scale or convert them to a single serving"
+        )
+    else:
+        quantity_rule = (
+            "- Quantities should be per-serving amounts (e.g. \"1 cup\", \"2 tbsp\", \"6 oz\")\n"
+            "- Scale ingredient quantities per serving when yield is specified"
+        )
+
     system_prompt = (
-        "You are a nutrition and recipe expert. Based on the provided information, "
+        "You are a recipe expert. Based on the provided information, "
         "generate a structured recipe with ingredients and step-by-step instructions.\n\n"
         "Respond with ONLY valid JSON in this exact format, no other text:\n"
-        '{"title":"Recipe Name","combo_items":[{"name":"ingredient","quantity":"amount with unit",'
-        '"calories":"number","fat":"number","protein":"number","carbs":"number"}],'
+        '{"title":"Recipe Name","combo_items":[{"name":"ingredient","quantity":"amount with unit"}],'
         '"instructions":["step 1","step 2"]}\n\n'
         "Rules:\n"
-        "- All nutrition values are per-serving numbers as strings with no units (e.g. \"150\" not \"150g\")\n"
-        "- Use empty string \"\" for any nutrition value you cannot estimate\n"
-        "- Quantities should be per-serving amounts (e.g. \"1 cup\", \"2 tbsp\", \"6 oz\")\n"
+        f"{quantity_rule}\n"
         "- Instructions should be complete, concise steps\n"
-        "- Scale ingredient quantities per serving when yield is specified\n"
         "- If a recipe source is provided, extract from it faithfully"
     )
 

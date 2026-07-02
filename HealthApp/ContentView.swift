@@ -6,6 +6,9 @@ struct ContentView: View {
     @State private var selection = Set<Int>()
     @State private var editMode: EditMode = .inactive
     @State private var activeFilters = Set<String>()
+    @State private var activeTagFilters = Set<String>()
+    @State private var showingTagFilter = false
+    @State private var showingBulkTag = false
     @State private var searchText = ""
     @State private var isSearching = false
     @State private var isCondensed = true
@@ -22,12 +25,19 @@ struct ContentView: View {
                 (activeFilters.contains("Staple")    && $0.staple)
             }
         }
+        if !activeTagFilters.isEmpty {
+            results = results.filter { !activeTagFilters.isDisjoint(with: $0.tags) }
+        }
         if !searchText.isEmpty {
             results = results.filter {
                 $0.title.localizedCaseInsensitiveContains(searchText)
             }
         }
         return results
+    }
+
+    private var availableTags: [String] {
+        Array(Set(viewModel.healths.flatMap(\.tags))).sorted()
     }
 
     private var filterBar: some View {
@@ -69,11 +79,21 @@ struct ContentView: View {
                     }
                 }
                 .buttonStyle(.plain)
-            }
-            if !activeFilters.isEmpty {
-                Button("Clear") { activeFilters.removeAll() }
-                    .font(.caption)
-                    .foregroundStyle(.blue)
+                if !activeFilters.isEmpty {
+                    Button("Clear") { activeFilters.removeAll() }
+                        .font(.caption)
+                        .foregroundStyle(.blue)
+                        .padding(.leading, 4)
+                }
+                Button {
+                    showingTagFilter = true
+                } label: {
+                    Image(systemName: activeTagFilters.isEmpty ? "tag" : "tag.fill")
+                        .foregroundStyle(activeTagFilters.isEmpty ? Color.secondary : Color.blue)
+                        .font(.system(size: 16))
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 10)
             }
             Spacer()
             Button {
@@ -156,7 +176,7 @@ struct ContentView: View {
                     } else {
                         List(selection: $selection) {
                             ForEach(filteredHealths) { health in
-                                HealthRow(health: health, isCondensed: isCondensed) { values in
+                                HealthRow(health: health, isCondensed: isCondensed, availableTags: availableTags) { values in
                                     await viewModel.rename(health, values: values)
                                 }
                             }
@@ -192,16 +212,24 @@ struct ContentView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     if editMode == .active {
-                        Button(role: .destructive) {
-                            Task {
-                                await viewModel.deleteByIDs(selection)
-                                selection.removeAll()
-                                editMode = .inactive
+                        HStack(spacing: 12) {
+                            Button {
+                                showingBulkTag = true
+                            } label: {
+                                Image(systemName: "tag")
                             }
-                        } label: {
-                            Text(selection.isEmpty ? "Delete" : "Delete (\(selection.count))")
+                            .disabled(selection.isEmpty)
+                            Button(role: .destructive) {
+                                Task {
+                                    await viewModel.deleteByIDs(selection)
+                                    selection.removeAll()
+                                    editMode = .inactive
+                                }
+                            } label: {
+                                Text(selection.isEmpty ? "Delete" : "Delete (\(selection.count))")
+                            }
+                            .disabled(selection.isEmpty)
                         }
-                        .disabled(selection.isEmpty)
                     } else {
                         HStack(spacing: 2) {
                             Button { Task { await viewModel.undo() } } label: {
@@ -222,7 +250,21 @@ struct ContentView: View {
                 }
             }
             .sheet(isPresented: $showingAdd) {
-                AddHealthView { item in await viewModel.addHealth(item) }
+                AddHealthView(availableTags: availableTags) { item in await viewModel.addHealth(item) }
+            }
+            .sheet(isPresented: $showingTagFilter) {
+                TagFilterView(viewModel: viewModel, selectedTags: activeTagFilters) { newSelection in
+                    activeTagFilters = newSelection
+                }
+            }
+            .sheet(isPresented: $showingBulkTag) {
+                BulkTagApplyView(availableTags: availableTags, selectedCount: selection.count) { tags in
+                    Task {
+                        await viewModel.addTags(tags, toIDs: selection)
+                        selection.removeAll()
+                        editMode = .inactive
+                    }
+                }
             }
             .refreshable { await viewModel.loadHealth() }
             .task { await viewModel.loadHealth() }
@@ -244,6 +286,7 @@ struct ContentView: View {
 private struct HealthRow: View {
     let health: HealthItem
     let isCondensed: Bool
+    let availableTags: [String]
     let onRename: (NewHealthItem) async -> Void
 
     @Environment(\.editMode) private var editMode
@@ -264,7 +307,8 @@ private struct HealthRow: View {
                 Text(health.title)
                 if editMode?.wrappedValue != .active &&
                    ((health.category == "Combo" && (!health.comboItems.isEmpty || !health.instructions.isEmpty || !health.links.isEmpty)) ||
-                    (health.category == "Item" && (!health.itemDescription.isEmpty || !health.links.isEmpty || hasItemNutrition))) {
+                    (health.category == "Item" && (!health.itemDescription.isEmpty || !health.links.isEmpty || hasItemNutrition)) ||
+                    !health.tags.isEmpty) {
                     Button {
                         withAnimation(.easeInOut(duration: 0.2)) { isExpanded.toggle() }
                     } label: {
@@ -298,7 +342,8 @@ private struct HealthRow: View {
 
             // Line 2: chevron + truncated items (combo) · · · B L D S ★
             let hasExpandable = (health.category == "Combo" && (!health.comboItems.isEmpty || !health.instructions.isEmpty || !health.links.isEmpty)) ||
-                                (health.category == "Item" && (!health.itemDescription.isEmpty || !health.links.isEmpty || hasItemNutrition))
+                                (health.category == "Item" && (!health.itemDescription.isEmpty || !health.links.isEmpty || hasItemNutrition)) ||
+                                !health.tags.isEmpty
             if editMode?.wrappedValue != .active && (!isCondensed || (isExpanded && hasExpandable)) {
                 HStack(spacing: 6) {
                     if health.category == "Item" && !isExpanded, let summary = itemNutrition.summary() {
@@ -334,13 +379,7 @@ private struct HealthRow: View {
             // Description + links (items only, expanded)
             if isExpanded && health.category == "Item" && (!health.itemDescription.isEmpty || !health.links.isEmpty || hasItemNutrition) {
                 VStack(alignment: .leading, spacing: 4) {
-                    if !health.itemDescription.isEmpty {
-                        Text(health.itemDescription)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
                     if let summary = itemNutrition.summary() {
-                        if !health.itemDescription.isEmpty { Spacer().frame(height: 8) }
                         Text("Nutrition")
                             .font(.subheadline)
                             .fontWeight(.semibold)
@@ -349,8 +388,18 @@ private struct HealthRow: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
+                    if !health.itemDescription.isEmpty {
+                        if hasItemNutrition { Spacer().frame(height: 8) }
+                        Text("Description")
+                            .font(.subheadline)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(.secondary)
+                        Text(health.itemDescription)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
                     if !health.links.isEmpty {
-                        if !health.itemDescription.isEmpty || hasItemNutrition { Spacer().frame(height: 8) }
+                        if hasItemNutrition || !health.itemDescription.isEmpty { Spacer().frame(height: 8) }
                         Text("Links")
                             .font(.subheadline)
                             .fontWeight(.semibold)
@@ -374,6 +423,7 @@ private struct HealthRow: View {
                         }
                     }
                 }
+                .padding(.leading, 6)
             }
 
             // Line 3: expanded combo detail
@@ -588,7 +638,30 @@ private struct HealthRow: View {
                         }
                     }
                 }
-                .padding(.leading, 24)
+                .padding(.leading, 6)
+                .padding(.trailing, 6)
+            }
+
+            // Tags (expanded, both categories)
+            if isExpanded && !health.tags.isEmpty {
+                let hasOtherExpandedContent = health.category == "Item"
+                    ? (!health.itemDescription.isEmpty || !health.links.isEmpty || hasItemNutrition)
+                    : (!health.comboItems.isEmpty || !health.instructions.isEmpty || !health.links.isEmpty)
+                if hasOtherExpandedContent { Spacer().frame(height: 8) }
+                FlowLayout(spacing: 6) {
+                    ForEach(health.tags, id: \.self) { tag in
+                        Text(tag)
+                            .font(.caption2)
+                            .fontWeight(.semibold)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Color.gray.opacity(0.15))
+                            .foregroundStyle(Color.gray)
+                            .clipShape(Capsule())
+                    }
+                }
+                .padding(.leading, 6)
+                .padding(.trailing, 6)
             }
         }
         .contentShape(Rectangle())
@@ -596,7 +669,7 @@ private struct HealthRow: View {
             if mode == .active { isExpanded = false }
         }
         .sheet(isPresented: $showingEdit) {
-            EditHealthView(item: health, onSave: onRename)
+            EditHealthView(item: health, availableTags: availableTags, onSave: onRename)
         }
     }
 
@@ -681,6 +754,232 @@ private struct MealIndicator: View {
                 .font(.system(size: 9, weight: .bold))
                 .foregroundStyle(active ? .white : Color.gray.opacity(0.35))
         }
+    }
+}
+
+private struct TagFilterView: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var viewModel: HealthViewModel
+    @State private var selectedTags: Set<String>
+    let onConfirm: (Set<String>) -> Void
+    @State private var showingDeleteTags = false
+
+    private var availableTags: [String] {
+        Array(Set(viewModel.healths.flatMap(\.tags))).sorted()
+    }
+
+    init(viewModel: HealthViewModel, selectedTags: Set<String>, onConfirm: @escaping (Set<String>) -> Void) {
+        self.viewModel = viewModel
+        _selectedTags = State(initialValue: selectedTags)
+        self.onConfirm = onConfirm
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if availableTags.isEmpty {
+                    ContentUnavailableView(
+                        "No Tags Yet",
+                        systemImage: "tag",
+                        description: Text("Add tags to items or combos to filter by them.")
+                    )
+                } else {
+                    List {
+                        Section {
+                            ForEach(availableTags, id: \.self) { tag in
+                                Button {
+                                    if selectedTags.contains(tag) { selectedTags.remove(tag) }
+                                    else { selectedTags.insert(tag) }
+                                } label: {
+                                    HStack {
+                                        Text(tag)
+                                        Spacer()
+                                        Image(systemName: selectedTags.contains(tag) ? "checkmark.square.fill" : "square")
+                                            .foregroundStyle(selectedTags.contains(tag) ? .blue : .secondary)
+                                    }
+                                }
+                                .foregroundStyle(.primary)
+                            }
+                        } header: {
+                            if !selectedTags.isEmpty {
+                                HStack {
+                                    Spacer()
+                                    Button("Clear") { selectedTags.removeAll() }
+                                        .font(.subheadline)
+                                        .fontWeight(.semibold)
+                                        .foregroundStyle(.blue)
+                                        .textCase(nil)
+                                }
+                            }
+                        }
+                        Section {
+                            Button(role: .destructive) {
+                                showingDeleteTags = true
+                            } label: {
+                                Label("Delete Tags…", systemImage: "trash")
+                                    .foregroundStyle(.red)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Filter by Tags")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Apply") {
+                        onConfirm(selectedTags)
+                        dismiss()
+                    }
+                }
+            }
+            .sheet(isPresented: $showingDeleteTags) {
+                DeleteTagsView(availableTags: availableTags) { tags in
+                    await viewModel.deleteTags(tags)
+                    selectedTags.subtract(tags)
+                }
+            }
+        }
+    }
+}
+
+private struct DeleteTagsView: View {
+    @Environment(\.dismiss) private var dismiss
+    let availableTags: [String]
+    let onDelete: (Set<String>) async -> Void
+
+    @State private var tagsToDelete = Set<String>()
+    @State private var isDeleting = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(availableTags, id: \.self) { tag in
+                    Button {
+                        if tagsToDelete.contains(tag) { tagsToDelete.remove(tag) }
+                        else { tagsToDelete.insert(tag) }
+                    } label: {
+                        HStack {
+                            Text(tag)
+                            Spacer()
+                            Image(systemName: tagsToDelete.contains(tag) ? "checkmark.square.fill" : "square")
+                                .foregroundStyle(tagsToDelete.contains(tag) ? .red : .secondary)
+                        }
+                    }
+                    .foregroundStyle(.primary)
+                }
+            }
+            .navigationTitle("Delete Tags")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                    .disabled(isDeleting)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(role: .destructive) {
+                        Task {
+                            isDeleting = true
+                            await onDelete(tagsToDelete)
+                            isDeleting = false
+                            dismiss()
+                        }
+                    } label: {
+                        if isDeleting {
+                            ProgressView()
+                        } else {
+                            Text("Delete")
+                        }
+                    }
+                    .disabled(tagsToDelete.isEmpty || isDeleting)
+                }
+            }
+        }
+    }
+}
+
+private struct BulkTagApplyView: View {
+    @Environment(\.dismiss) private var dismiss
+    let availableTags: [String]
+    let selectedCount: Int
+    let onApply: (Set<String>) -> Void
+
+    @State private var selectedTags = Set<String>()
+    @State private var newTagText = ""
+
+    private var tagOptions: [String] {
+        Array(Set(availableTags).union(selectedTags)).sorted()
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(tagOptions, id: \.self) { tag in
+                        Button {
+                            if selectedTags.contains(tag) { selectedTags.remove(tag) }
+                            else { selectedTags.insert(tag) }
+                        } label: {
+                            HStack {
+                                Text(tag)
+                                Spacer()
+                                Image(systemName: selectedTags.contains(tag) ? "checkmark.square.fill" : "square")
+                                    .foregroundStyle(selectedTags.contains(tag) ? .blue : .secondary)
+                            }
+                        }
+                        .foregroundStyle(.primary)
+                    }
+                } header: {
+                    if !selectedTags.isEmpty {
+                        HStack {
+                            Spacer()
+                            Button("Clear") { selectedTags.removeAll() }
+                                .font(.subheadline)
+                                .fontWeight(.semibold)
+                                .foregroundStyle(.blue)
+                                .textCase(nil)
+                        }
+                    }
+                }
+                Section {
+                    HStack {
+                        TextField("New tag…", text: $newTagText)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .onSubmit(addTag)
+                        Button("Add", action: addTag)
+                            .disabled(newTagText.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }
+            }
+            .navigationTitle("Apply Tags (\(selectedCount))")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Apply") {
+                        onApply(selectedTags)
+                        dismiss()
+                    }
+                    .disabled(selectedTags.isEmpty)
+                }
+            }
+        }
+    }
+
+    private func addTag() {
+        let t = newTagText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, !selectedTags.contains(where: { $0.caseInsensitiveCompare(t) == .orderedSame }) else {
+            newTagText = ""
+            return
+        }
+        selectedTags.insert(t)
+        newTagText = ""
     }
 }
 

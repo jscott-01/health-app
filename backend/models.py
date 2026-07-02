@@ -53,6 +53,7 @@ class Health(HealthBase, table=True):
     combo_items: List[dict] = Field(default=[], sa_column=Column(JSON))
     instructions: List[str] = Field(default=[], sa_column=Column(JSON))
     links: List[dict] = Field(default=[], sa_column=Column(JSON))
+    tags: List[str] = Field(default=[], sa_column=Column(JSON))
 
 
 class HealthCreate(HealthBase):
@@ -60,6 +61,7 @@ class HealthCreate(HealthBase):
     combo_items: List[ComboItem] = []
     instructions: List[str] = []
     links: List[ItemLink] = []
+    tags: List[str] = []
 
 
 class HealthUpdate(OptionalNutritionFields, SQLModel):
@@ -77,6 +79,7 @@ class HealthUpdate(OptionalNutritionFields, SQLModel):
     combo_items: Optional[List[ComboItem]] = None
     instructions: Optional[List[str]] = None
     links: Optional[List[ItemLink]] = None
+    tags: Optional[List[str]] = None
 
 
 class HealthRead(HealthBase):
@@ -86,3 +89,4 @@ class HealthRead(HealthBase):
     combo_items: List[ComboItem] = []
     instructions: List[str] = []
     links: List[ItemLink] = []
+    tags: List[str] = []

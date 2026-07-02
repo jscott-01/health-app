@@ -13,6 +13,16 @@ engine = create_engine(
 def init_db() -> None:
     """Create tables. Called once on startup."""
     SQLModel.metadata.create_all(engine)
+    _ensure_tags_column()
+
+
+def _ensure_tags_column() -> None:
+    """Add the tags column to health.db files created before tags existed."""
+    with engine.connect() as conn:
+        columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(health)")}
+        if "tags" not in columns:
+            conn.exec_driver_sql("ALTER TABLE health ADD COLUMN tags JSON DEFAULT '[]'")
+            conn.commit()
 
 
 def get_session():

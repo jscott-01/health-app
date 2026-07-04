@@ -13,11 +13,7 @@ struct ComboItem: Codable, Hashable {
     /// skip items whose name/quantity haven't changed since nutrition was last set.
     var nutritionKey: String = ""
 
-    /// "usda" or "estimated" — set by the last Estimate call, cleared on manual edits.
-    /// Not persisted to the backend; unknown ("") for nutrition loaded from a saved record.
-    var nutritionSource: String = ""
-
-    init(name: String, quantity: String = "", calories: String = "", fat: String = "", protein: String = "", carbs: String = "", nutritionKey: String = "", nutritionSource: String = "") {
+    init(name: String, quantity: String = "", calories: String = "", fat: String = "", protein: String = "", carbs: String = "", nutritionKey: String = "") {
         self.name = name
         self.quantity = quantity
         self.calories = calories
@@ -25,7 +21,6 @@ struct ComboItem: Codable, Hashable {
         self.protein = protein
         self.carbs = carbs
         self.nutritionKey = nutritionKey
-        self.nutritionSource = nutritionSource
     }
 
     enum CodingKeys: String, CodingKey {
@@ -87,10 +82,11 @@ struct HealthItem: Identifiable, Codable, Hashable {
     var instructions: [String]
     var links: [ItemLink]
     var tags: [String]
+    var source: String
     let createdAt: Date
 
     enum CodingKeys: String, CodingKey {
-        case id, title, category, breakfast, lunch, dinner, snack, staple, calories, fat, protein, instructions, links, tags
+        case id, title, category, breakfast, lunch, dinner, snack, staple, calories, fat, protein, instructions, links, tags, source
         case itemDescription = "description"
         case showNutrition = "show_nutrition"
         case carbs
@@ -118,6 +114,7 @@ struct HealthItem: Identifiable, Codable, Hashable {
         instructions    = (try? c.decodeIfPresent([String].self,    forKey: .instructions))    ?? []
         links           = (try? c.decodeIfPresent([ItemLink].self,  forKey: .links))           ?? []
         tags            = (try? c.decodeIfPresent([String].self,    forKey: .tags))            ?? []
+        source          = (try? c.decodeIfPresent(String.self,      forKey: .source))          ?? "user"
         createdAt       = try c.decode(Date.self,   forKey: .createdAt)
     }
 }
@@ -140,9 +137,10 @@ struct NewHealthItem: Codable {
     var instructions: [String]
     var links: [ItemLink]
     var tags: [String]
+    var source: String
 
     enum CodingKeys: String, CodingKey {
-        case title, category, breakfast, lunch, dinner, snack, staple, calories, fat, protein, instructions, links, tags
+        case title, category, breakfast, lunch, dinner, snack, staple, calories, fat, protein, instructions, links, tags, source
         case itemDescription = "description"
         case showNutrition = "show_nutrition"
         case carbs
@@ -170,7 +168,8 @@ extension NewHealthItem {
             comboItems: item.comboItems,
             instructions: item.instructions,
             links: item.links,
-            tags: item.tags
+            tags: item.tags,
+            source: item.source
         )
     }
 }

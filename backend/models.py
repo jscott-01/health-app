@@ -42,6 +42,7 @@ class HealthBase(NutritionFields, SQLModel):
     description: str = ""
     show_quantity: bool = False
     show_nutrition: bool = False
+    source: str = "user"
 
 
 class Health(HealthBase, table=True):
@@ -76,6 +77,7 @@ class HealthUpdate(OptionalNutritionFields, SQLModel):
     description: Optional[str] = None
     show_quantity: Optional[bool] = None
     show_nutrition: Optional[bool] = None
+    source: Optional[str] = None
     combo_items: Optional[List[ComboItem]] = None
     instructions: Optional[List[str]] = None
     links: Optional[List[ItemLink]] = None

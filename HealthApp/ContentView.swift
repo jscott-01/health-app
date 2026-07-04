@@ -12,6 +12,7 @@ struct ContentView: View {
     @State private var searchText = ""
     @State private var isSearching = false
     @State private var isCondensed = true
+    @State private var isAlphabetical = false
     @FocusState private var searchFocused: Bool
 
     private var filteredHealths: [HealthItem] {
@@ -33,6 +34,11 @@ struct ContentView: View {
                 $0.title.localizedCaseInsensitiveContains(searchText)
             }
         }
+        if isAlphabetical {
+            results = results.sorted {
+                $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
+            }
+        }
         return results
     }
 
@@ -42,9 +48,6 @@ struct ContentView: View {
 
     private var filterBar: some View {
         HStack(spacing: 8) {
-            Text("Filter")
-                .font(.caption)
-                .foregroundStyle(.secondary)
             HStack(spacing: 5) {
                 ForEach(["Breakfast","Lunch","Dinner","Snack"], id: \.self) { meal in
                     Button {
@@ -104,7 +107,16 @@ struct ContentView: View {
                     .font(.system(size: 16))
             }
             .buttonStyle(.plain)
-            .padding(.trailing, 6)
+            .padding(.trailing, 2)
+            Button {
+                withAnimation { isAlphabetical.toggle() }
+            } label: {
+                Image(systemName: "textformat.abc")
+                    .foregroundStyle(isAlphabetical ? Color.blue : Color.secondary)
+                    .font(.system(size: 16))
+            }
+            .buttonStyle(.plain)
+            .padding(.trailing, 2)
             Button {
                 withAnimation {
                     isSearching.toggle()
@@ -184,7 +196,7 @@ struct ContentView: View {
                                 let ids = Set(offsets.map { filteredHealths[$0].id })
                                 Task { await viewModel.deleteByIDs(ids) }
                             } : nil)
-                            .onMove(perform: activeFilters.isEmpty ? { from, to in
+                            .onMove(perform: (activeFilters.isEmpty && !isAlphabetical) ? { from, to in
                                 viewModel.move(from: from, to: to)
                             } : nil)
                         }

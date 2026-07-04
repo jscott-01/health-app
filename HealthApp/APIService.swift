@@ -6,7 +6,6 @@ struct NutritionResult: Decodable {
     let fat: String
     let protein: String
     let carbs: String
-    let source: String  // "usda" or "estimated"
 }
 
 struct NutritionEstimateResponse: Decodable {
@@ -40,18 +39,56 @@ struct ComboGenerateResponse: Decodable {
     }
 }
 
+struct ComboEditRequest: Encodable {
+    let comboItems: [ComboItem]
+    let instructions: [String]
+    let editInstruction: String
+
+    enum CodingKeys: String, CodingKey {
+        case instructions
+        case comboItems = "combo_items"
+        case editInstruction = "edit_instruction"
+    }
+}
+
+struct ComboEditResponse: Decodable {
+    let comboItems: [ComboItem]
+    let instructions: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case instructions
+        case comboItems = "combo_items"
+    }
+}
+
+struct BarcodeLookupResult: Decodable {
+    let title: String
+    let calories: String
+    let fat: String
+    let protein: String
+    let carbs: String
+    let serving: String
+}
+
 enum APIError: Error, LocalizedError {
-    case badResponse(Int)
+    case badResponse(Int, message: String?)
     case decoding(Error)
 
     var errorDescription: String? {
         switch self {
-        case .badResponse(let code):
+        case .badResponse(let code, let message):
+            if let message, !message.isEmpty {
+                return message
+            }
             return "Server returned status \(code)."
         case .decoding(let error):
             return "Couldn't read the response: \(error.localizedDescription)"
         }
     }
+}
+
+private struct APIErrorDetail: Decodable {
+    let detail: String
 }
 
 struct APIService {
@@ -87,10 +124,15 @@ struct APIService {
 
     private static let encoder = JSONEncoder()
 
-    static func fetchHealth() async throws -> [HealthItem] {
-        let url = baseURL.appendingPathComponent("health")
+    static func fetchHealth(source: String? = nil) async throws -> [HealthItem] {
+        var url = baseURL.appendingPathComponent("health")
+        if let source {
+            var components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+            components.queryItems = [URLQueryItem(name: "source", value: source)]
+            url = components.url!
+        }
         let (data, response) = try await URLSession.shared.data(from: url)
-        try validate(response)
+        try validate(response, data: data)
         return try decode([HealthItem].self, from: data)
     }
 
@@ -98,7 +140,7 @@ struct APIService {
         var request = jsonRequest(path: "health", method: "POST")
         request.httpBody = try encoder.encode(newItem)
         let (data, response) = try await URLSession.shared.data(for: request)
-        try validate(response)
+        try validate(response, data: data)
         return try decode(HealthItem.self, from: data)
     }
 
@@ -106,22 +148,37 @@ struct APIService {
         var request = jsonRequest(path: "health/\(item.id)", method: "PATCH")
         request.httpBody = try encoder.encode(values)
         let (data, response) = try await URLSession.shared.data(for: request)
-        try validate(response)
+        try validate(response, data: data)
         return try decode(HealthItem.self, from: data)
     }
 
     static func deleteHealth(_ item: HealthItem) async throws {
         let request = jsonRequest(path: "health/\(item.id)", method: "DELETE")
-        let (_, response) = try await URLSession.shared.data(for: request)
-        try validate(response)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try validate(response, data: data)
     }
 
     static func generateCombo(_ request: ComboGenerateRequest) async throws -> ComboGenerateResponse {
         var urlRequest = jsonRequest(path: "combo/generate", method: "POST")
         urlRequest.httpBody = try encoder.encode(request)
         let (data, response) = try await URLSession.shared.data(for: urlRequest)
-        try validate(response)
+        try validate(response, data: data)
         return try decode(ComboGenerateResponse.self, from: data)
+    }
+
+    static func editCombo(_ request: ComboEditRequest) async throws -> ComboEditResponse {
+        var urlRequest = jsonRequest(path: "combo/edit", method: "POST")
+        urlRequest.httpBody = try encoder.encode(request)
+        let (data, response) = try await URLSession.shared.data(for: urlRequest)
+        try validate(response, data: data)
+        return try decode(ComboEditResponse.self, from: data)
+    }
+
+    static func lookupBarcode(_ code: String) async throws -> BarcodeLookupResult {
+        let request = jsonRequest(path: "barcode/\(code)", method: "GET")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try validate(response, data: data)
+        return try decode(BarcodeLookupResult.self, from: data)
     }
 
     static func estimateNutrition(for items: [ComboItem]) async throws -> [NutritionResult] {
@@ -132,7 +189,7 @@ struct APIService {
             RequestBody(items: items.map { InputItem(name: $0.name, quantity: $0.quantity) })
         )
         let (data, response) = try await URLSession.shared.data(for: request)
-        try validate(response)
+        try validate(response, data: data)
         return try decode(NutritionEstimateResponse.self, from: data).items
     }
 
@@ -145,12 +202,13 @@ struct APIService {
         return request
     }
 
-    private static func validate(_ response: URLResponse) throws {
+    private static func validate(_ response: URLResponse, data: Data) throws {
         guard let http = response as? HTTPURLResponse else {
-            throw APIError.badResponse(-1)
+            throw APIError.badResponse(-1, message: nil)
         }
         guard (200...299).contains(http.statusCode) else {
-            throw APIError.badResponse(http.statusCode)
+            let message = try? JSONDecoder().decode(APIErrorDetail.self, from: data).detail
+            throw APIError.badResponse(http.statusCode, message: message)
         }
     }
 

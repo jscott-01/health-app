@@ -3,9 +3,7 @@ import json
 import os
 import re
 import socket
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
-from functools import lru_cache
 from urllib.parse import urlparse
 
 import anthropic
@@ -46,8 +44,11 @@ def status():
 
 
 @app.get("/health", response_model=list[HealthRead])
-def list_health(session: Session = Depends(get_session)):
-    return session.exec(select(Health).order_by(Health.created_at.asc())).all()
+def list_health(source: str | None = None, session: Session = Depends(get_session)):
+    query = select(Health).order_by(Health.created_at.asc())
+    if source is not None:
+        query = query.where(Health.source == source)
+    return session.exec(query).all()
 
 
 @app.post("/health", response_model=HealthRead, status_code=201)
@@ -104,7 +105,6 @@ class NutritionEstimateRequest(BaseModel):
 
 class NutritionResult(NutritionFields):
     name: str
-    source: str = "estimated"  # "usda" if backed by a FoodData Central match, else "estimated"
 
 class NutritionEstimateResponse(BaseModel):
     items: list[NutritionResult]
@@ -112,10 +112,7 @@ class NutritionEstimateResponse(BaseModel):
 
 def _parse_ai_json(message) -> dict | list:
     """Strip an optional markdown code fence from a Claude response and parse it as JSON."""
-    text_block = next((b for b in message.content if b.type == "text"), None)
-    if text_block is None:
-        raise HTTPException(status_code=502, detail="AI returned no text response")
-    raw = text_block.text.strip()
+    raw = message.content[0].text.strip()
     if raw.startswith("```"):
         parts = raw.split("```")
         raw = parts[1][4:] if parts[1].startswith("json") else parts[1]
@@ -126,203 +123,111 @@ def _parse_ai_json(message) -> dict | list:
         raise HTTPException(status_code=502, detail="AI returned an unparseable response")
 
 
-USDA_SEARCH_URL = "https://api.nal.usda.gov/fdc/v1/foods/search"
-MAX_TOOL_ROUNDS = 4  # safety cap on back-and-forth tool-use turns
-
-USDA_TOOL = {
-    "name": "search_usda_food",
-    "description": (
-        "Search USDA FoodData Central for a food item. Prefer this over your own estimate "
-        "for common generic ingredients or recognizable branded/packaged products. Returns "
-        "up to 5 candidates with per-100g nutrition — judge which (if any) matches and "
-        "convert to the requested quantity yourself. You may call this multiple times in "
-        "one turn to look up several items at once."
-    ),
-    "input_schema": {
-        "type": "object",
-        "properties": {
-            "query": {
-                "type": "string",
-                "description": "Food name, e.g. 'chicken breast raw' or 'Kraft mac and cheese'",
-            },
-        },
-        "required": ["query"],
-    },
-}
-
-# Forcing the final answer through a tool call (instead of asking for free-text JSON)
-# guarantees structured output — the model can't slip into prose/reasoning on the way out.
-SUBMIT_TOOL = {
-    "name": "submit_nutrition_estimates",
-    "description": "Submit the final nutrition estimate for every requested item, in the same order given.",
-    "input_schema": {
-        "type": "object",
-        "properties": {
-            "items": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "name": {"type": "string", "description": "Exact item name from the input"},
-                        "calories": {"type": "string"},
-                        "fat": {"type": "string"},
-                        "protein": {"type": "string"},
-                        "carbs": {"type": "string"},
-                        "source": {
-                            "type": "string",
-                            "enum": ["usda", "estimated"],
-                            "description": (
-                                "'usda' if these values are based on a USDA FoodData Central match "
-                                "you found via search_usda_food, 'estimated' if you used your own "
-                                "general knowledge instead."
-                            ),
-                        },
-                    },
-                    "required": ["name", "calories", "fat", "protein", "carbs", "source"],
-                },
-            },
-        },
-        "required": ["items"],
-    },
-}
-
-
-@lru_cache(maxsize=256)
-def _search_usda_food_cached(normalized_query: str) -> str:
-    """Cached USDA FoodData Central search — returns pre-serialized JSON so cache entries
-    are immutable (no risk of a caller mutating a shared cached list). Ingredient searches
-    repeat a lot across combos (egg, milk, salt, ...), so this skips the network round trip
-    entirely on a hit. lru_cache doesn't cache raised exceptions, so a failed lookup just
-    retries next time rather than being stuck.
-    """
-    usda_api_key = os.environ.get("USDA_API_KEY")
-    resp = httpx.get(
-        USDA_SEARCH_URL,
-        params={
-            "api_key": usda_api_key,
-            "query": normalized_query,
-            "pageSize": 3,
-            "dataType": ["Foundation", "SR Legacy", "Branded"],
-        },
-        timeout=10.0,
-    )
-    resp.raise_for_status()
-    results = []
-    for f in resp.json().get("foods", []):
-        nutrients = {n["nutrientName"]: n["value"] for n in f.get("foodNutrients", [])}
-        results.append({
-            "description": f.get("description"),
-            "brand": f.get("brandOwner"),
-            "data_type": f.get("dataType"),
-            "per_100g": {
-                "calories": nutrients.get("Energy"),
-                "fat": nutrients.get("Total lipid (fat)"),
-                "protein": nutrients.get("Protein"),
-                "carbs": nutrients.get("Carbohydrate, by difference"),
-            },
-        })
-    return json.dumps(results)
-
-
-def _search_usda_food(query: str) -> list[dict]:
-    """Query USDA FoodData Central; return a few trimmed candidates for the model to judge.
-
-    Kept deliberately small (pageSize + fields) — the model has to read and reason over
-    this for every searched item, and that reasoning pass dominates request latency far
-    more than the search calls themselves do.
-    """
-    normalized = query.strip().lower()
-    return json.loads(_search_usda_food_cached(normalized))
-
-
 @app.post("/nutrition/estimate", response_model=NutritionEstimateResponse)
 def estimate_nutrition(payload: NutritionEstimateRequest):
     api_key = os.environ.get("ANTHROPIC_API_KEY")
     if not api_key:
         raise HTTPException(status_code=500, detail="ANTHROPIC_API_KEY not configured")
-    usda_enabled = bool(os.environ.get("USDA_API_KEY"))
 
     items_text = "\n".join(
         f"- {item.name}, {item.quantity}" for item in payload.items
     )
 
-    usda_instructions = (
-        "Search USDA FoodData Central (search_usda_food) for items you're unsure about "
-        "before estimating from general knowledge — you can issue several searches in "
-        "one turn. Convert per-100g USDA values to the requested quantity yourself.\n\n"
-        if usda_enabled else ""
+    client = anthropic.Anthropic(api_key=api_key)
+    message = client.messages.create(
+        model="claude-sonnet-4-6",
+        max_tokens=2048,
+        messages=[{
+            "role": "user",
+            "content": (
+                "You are a nutrition expert. For each food item and quantity listed, "
+                "provide estimated nutritional values.\n\n"
+                f"Items:\n{items_text}\n\n"
+                "Respond with ONLY a JSON array in this exact format, no other text:\n"
+                '[{"name":"item name","calories":"123","fat":"10","protein":"20","carbs":"5"}]\n\n'
+                "Rules:\n"
+                "- All numeric values as strings with no units\n"
+                "- Estimate based on typical nutritional data\n"
+                "- Preserve the exact item name from the input\n"
+                "- Return items in the same order as the input"
+            )
+        }]
     )
 
-    client = anthropic.Anthropic(api_key=api_key)
-    messages = [{
-        "role": "user",
-        "content": (
-            "You are a nutrition expert. For each food item and quantity listed, "
-            "provide estimated nutritional values.\n\n"
-            f"Items:\n{items_text}\n\n"
-            f"{usda_instructions}"
-            "When you're ready, call submit_nutrition_estimates with your final answer "
-            "for every item, in the same order given. All numeric values should be "
-            "strings with no units, estimated from typical nutritional data."
-        )
-    }]
-
-    tools = [SUBMIT_TOOL] + ([USDA_TOOL] if usda_enabled else [])
-    submitted_items = None
-    for _ in range(MAX_TOOL_ROUNDS):
-        message = client.messages.create(
-            model="claude-sonnet-4-6",
-            max_tokens=2048,
-            tools=tools,
-            tool_choice={"type": "any"},  # force a tool call — never free-text prose
-            messages=messages,
-        )
-        messages.append({"role": "assistant", "content": message.content})
-
-        # The model can issue several search_usda_food calls in one turn — run them
-        # concurrently instead of one-by-one, since each is an independent HTTP round trip.
-        search_blocks = [b for b in message.content if b.type == "tool_use" and b.name == "search_usda_food"]
-        search_results: dict[str, list[dict] | Exception] = {}
-        if search_blocks:
-            with ThreadPoolExecutor(max_workers=len(search_blocks)) as executor:
-                futures = {executor.submit(_search_usda_food, b.input["query"]): b.id for b in search_blocks}
-                for future, block_id in futures.items():
-                    try:
-                        search_results[block_id] = future.result()
-                    except Exception as e:
-                        search_results[block_id] = e
-
-        tool_results = []
-        for block in message.content:
-            if block.type != "tool_use":
-                continue
-            if block.name == "submit_nutrition_estimates":
-                submitted_items = block.input.get("items", [])
-                tool_results.append({"type": "tool_result", "tool_use_id": block.id, "content": "received"})
-            elif block.name == "search_usda_food":
-                result = search_results[block.id]
-                if isinstance(result, Exception):
-                    tool_results.append({
-                        "type": "tool_result",
-                        "tool_use_id": block.id,
-                        "content": str(result),
-                        "is_error": True,
-                    })
-                else:
-                    tool_results.append({
-                        "type": "tool_result",
-                        "tool_use_id": block.id,
-                        "content": json.dumps(result),
-                    })
-
-        if submitted_items is not None:
-            break
-        messages.append({"role": "user", "content": tool_results})
-    else:
-        raise HTTPException(status_code=502, detail="AI did not finish after max tool rounds")
+    parsed = _parse_ai_json(message)
 
     return NutritionEstimateResponse(
-        items=[NutritionResult(**item) for item in submitted_items]
+        items=[NutritionResult(**item) for item in parsed]
+    )
+
+
+# ── Barcode lookup (Open Food Facts) ──────────────────────────────────────────
+
+OPEN_FOOD_FACTS_URL = "https://world.openfoodfacts.org/api/v2/product/{code}.json"
+
+
+class BarcodeLookupResponse(BaseModel):
+    title: str = ""
+    calories: str = ""
+    fat: str = ""
+    protein: str = ""
+    carbs: str = ""
+    serving: str = ""
+
+
+def _nutriment_value(nutriments: dict, key: str) -> str:
+    value = nutriments.get(key)
+    if value is None:
+        return ""
+    if isinstance(value, float) and value == int(value):
+        return str(int(value))
+    return str(value)
+
+
+@app.get("/barcode/{code}", response_model=BarcodeLookupResponse)
+def lookup_barcode(code: str):
+    code = code.strip()
+    if not code.isdigit():
+        raise HTTPException(status_code=400, detail="Barcode must be numeric")
+
+    try:
+        with httpx.Client(
+            timeout=10.0,
+            headers={"User-Agent": "HealthApp/1.0 (personal use; contact: n/a)"},
+        ) as client:
+            response = client.get(
+                OPEN_FOOD_FACTS_URL.format(code=code),
+                params={"fields": "product_name,nutriments,serving_size"},
+            )
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=400, detail="Barcode lookup timed out")
+    except httpx.RequestError as e:
+        raise HTTPException(status_code=400, detail=f"Could not reach barcode database: {e}")
+
+    if response.status_code == 404:
+        raise HTTPException(status_code=404, detail="No product found for this barcode")
+    if response.status_code >= 400:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Barcode database returned {response.status_code}",
+        )
+
+    data = response.json()
+    if data.get("status") != 1 or "product" not in data:
+        raise HTTPException(status_code=404, detail="No product found for this barcode")
+
+    product = data["product"]
+    nutriments = product.get("nutriments", {})
+    has_serving = "energy-kcal_serving" in nutriments
+    suffix = "_serving" if has_serving else "_100g"
+
+    return BarcodeLookupResponse(
+        title=product.get("product_name", ""),
+        calories=_nutriment_value(nutriments, f"energy-kcal{suffix}"),
+        fat=_nutriment_value(nutriments, f"fat{suffix}"),
+        protein=_nutriment_value(nutriments, f"proteins{suffix}"),
+        carbs=_nutriment_value(nutriments, f"carbohydrates{suffix}"),
+        serving=product.get("serving_size", "") if has_serving else "100 g",
     )
 
 
@@ -513,4 +418,74 @@ def generate_combo(payload: ComboGenerateRequest):
         combo_items=combo_items,
         instructions=parsed.get("instructions", []),
         links=links,
+    )
+
+
+class ComboEditRequest(BaseModel):
+    combo_items: list[ComboItem]
+    instructions: list[str] = []
+    edit_instruction: str
+
+
+class ComboEditResponse(BaseModel):
+    combo_items: list[ComboItem]
+    instructions: list[str]
+
+
+@app.post("/combo/edit", response_model=ComboEditResponse)
+def edit_combo(payload: ComboEditRequest):
+    api_key = os.environ.get("ANTHROPIC_API_KEY")
+    if not api_key:
+        raise HTTPException(status_code=500, detail="ANTHROPIC_API_KEY not configured")
+
+    instruction = payload.edit_instruction.strip()
+    if not instruction:
+        raise HTTPException(status_code=400, detail="Edit instruction is required")
+
+    items_text = "\n".join(
+        f"- {item.name} ({item.quantity})" if item.quantity else f"- {item.name}"
+        for item in payload.combo_items
+    ) or "(none)"
+    instructions_text = "\n".join(
+        f"{i + 1}. {step}" for i, step in enumerate(payload.instructions)
+    ) or "(none)"
+
+    system_prompt = (
+        "You are a recipe expert. You will be given an existing recipe's ingredients and "
+        "instructions, plus a requested edit. Apply the edit and return the FULL updated recipe "
+        "(not just the parts that changed).\n\n"
+        "Respond with ONLY valid JSON in this exact format, no other text:\n"
+        '{"combo_items":[{"name":"ingredient","quantity":"amount with unit"}],"instructions":["step 1","step 2"]}\n\n'
+        "Rules:\n"
+        "- Apply the requested edit faithfully (e.g. ingredient substitutions, or scaling every "
+        "quantity when asked to change the serving size)\n"
+        "- Return ALL ingredients and steps, not just the ones the edit touches\n"
+        "- Keep ingredients/steps unaffected by the edit exactly as given, including quantity wording\n"
+        "- Quantities should include amount and unit (e.g. \"1 cup\", \"2 tbsp\")"
+    )
+
+    user_text = (
+        f"Current ingredients:\n{items_text}\n\n"
+        f"Current instructions:\n{instructions_text}\n\n"
+        f"Requested edit: {instruction}"
+    )
+
+    client = anthropic.Anthropic(api_key=api_key)
+    message = client.messages.create(
+        model="claude-sonnet-4-6",
+        max_tokens=2048,
+        system=system_prompt,
+        messages=[{"role": "user", "content": user_text}],
+    )
+
+    parsed = _parse_ai_json(message)
+
+    try:
+        combo_items = [ComboItem(**item) for item in parsed.get("combo_items", [])]
+    except Exception:
+        combo_items = []
+
+    return ComboEditResponse(
+        combo_items=combo_items,
+        instructions=parsed.get("instructions", []),
     )

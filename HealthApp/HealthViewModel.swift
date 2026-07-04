@@ -91,7 +91,7 @@ final class HealthViewModel: ObservableObject {
         isLoading = true
         errorMessage = nil
         do {
-            healths = try await APIService.fetchHealth()
+            healths = try await APIService.fetchHealth(source: "user")
             undoStack.removeAll()
             redoStack.removeAll()
             refreshUndoState()

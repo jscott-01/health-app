@@ -9,6 +9,10 @@ struct HealthApp: App {
                     .tabItem {
                         Label("food", systemImage: "fork.knife")
                     }
+                DiscoverView()
+                    .tabItem {
+                        Label("discover", systemImage: "sparkles")
+                    }
             }
         }
     }

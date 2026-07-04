@@ -72,7 +72,8 @@ struct AddHealthView: View {
                             comboItems: category == "Combo" ? comboList.items : [],
                             instructions: category == "Combo" ? instructionList.items : [],
                             links: linkList.items,
-                            tags: tags
+                            tags: tags,
+                            source: "user"
                         )
                         Task { await onAdd(item); dismiss() }
                     }
@@ -104,6 +105,7 @@ struct EditHealthView: View {
     @State private var linkList: DraftList<ItemLink>
     @FocusState private var focusedLinkIndex: Int?
     @State private var tags: [String]
+    private let source: String
 
     let availableTags: [String]
     let onSave: (NewHealthItem) async -> Void
@@ -128,6 +130,7 @@ struct EditHealthView: View {
         _instructionList = State(initialValue: DraftList(blank: "", items: item.instructions))
         _linkList        = State(initialValue: DraftList(blank: ItemLink(), items: item.links))
         _tags            = State(initialValue: item.tags)
+        self.source = item.source
         self.availableTags = availableTags
         self.onSave = onSave
     }
@@ -180,7 +183,8 @@ struct EditHealthView: View {
                             comboItems: category == "Combo" ? comboList.items : [],
                             instructions: category == "Combo" ? instructionList.items : [],
                             links: linkList.items,
-                            tags: tags
+                            tags: tags,
+                            source: source
                         )
                         Task {
                             await onSave(values)
@@ -219,7 +223,13 @@ private struct HealthItemForm: View {
     @State private var isEstimating = false
     @State private var isItemEstimating = false
     @State private var showingGenerate = false
+    @State private var showingEdit = false
+    @State private var showingBarcodeScan = false
     @State private var newTagText = ""
+
+    private var hasComboItems: Bool {
+        comboList.items.contains(where: { !$0.name.isEmpty })
+    }
 
     /// Snapshot of the item's title from when its nutrition was last filled in (AI estimate or
     /// manual entry). Lets the item-level Estimate button skip re-querying when the title hasn't
@@ -227,19 +237,44 @@ private struct HealthItemForm: View {
     @State private var itemNutritionKey = ""
     @State private var itemNutritionKeySeeded = false
 
-    /// "usda" or "estimated" from the last Estimate call — cleared whenever the nutrition
-    /// fields are edited manually. Unknown ("") for nutrition loaded from a saved record.
-    @State private var itemNutritionSource = ""
-
     private let meals = ["Breakfast", "Lunch", "Dinner", "Snack"]
 
     var body: some View {
         Form {
             Section {
-                TextField("Title", text: $title)
-                    .submitLabel(.done)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
+                HStack {
+                    TextField("Title", text: $title)
+                        .submitLabel(.done)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    if category == "Item" {
+                        Button {
+                            showingBarcodeScan = true
+                        } label: {
+                            Image(systemName: "barcode.viewfinder")
+                                .font(.title2)
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.blue)
+                    }
+                    if category == "Combo" {
+                        Button {
+                            if hasComboItems {
+                                showingEdit = true
+                            } else {
+                                showingGenerate = true
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "wand.and.stars")
+                                Text(hasComboItems ? "Edit" : "Create")
+                                    .font(.subheadline)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.blue)
+                    }
+                }
 
                 Picker("Category", selection: $category) {
                     Text("Item").tag("Item")
@@ -250,43 +285,39 @@ private struct HealthItemForm: View {
             }
 
             Section {
-                Button { staple.toggle() } label: {
-                    HStack {
-                        Text("Staple")
-                        Spacer()
-                        Image(systemName: staple ? "checkmark.square.fill" : "square")
-                            .foregroundStyle(staple ? .blue : .secondary)
-                    }
-                }
-                .foregroundStyle(.primary)
-            }
-
-            Section("Meals") {
-                ForEach(meals, id: \.self) { meal in
-                    Button {
-                        if selectedMeals.contains(meal) { selectedMeals.remove(meal) }
-                        else { selectedMeals.insert(meal) }
-                    } label: {
-                        HStack {
+                HStack(spacing: 8) {
+                    ForEach(meals, id: \.self) { meal in
+                        Button {
+                            if selectedMeals.contains(meal) { selectedMeals.remove(meal) }
+                            else { selectedMeals.insert(meal) }
+                        } label: {
                             Text(meal)
-                            Spacer()
-                            Image(systemName: selectedMeals.contains(meal) ? "checkmark.square.fill" : "square")
-                                .foregroundStyle(selectedMeals.contains(meal) ? .blue : .secondary)
+                                .font(.subheadline)
+                                .frame(width: meal == "Breakfast" ? 82 : 64)
+                                .padding(.vertical, 8)
+                                .background(selectedMeals.contains(meal) ? Color.blue.opacity(0.15) : Color.gray.opacity(0.1))
+                                .foregroundStyle(selectedMeals.contains(meal) ? Color.blue : Color.secondary)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
                         }
+                        .buttonStyle(.plain)
                     }
-                    .foregroundStyle(.primary)
+                    Button {
+                        staple.toggle()
+                    } label: {
+                        Image(systemName: staple ? "star.fill" : "star")
+                            .font(.subheadline)
+                            .frame(width: 40)
+                            .padding(.vertical, 8)
+                            .background(staple ? Color.yellow.opacity(0.2) : Color.gray.opacity(0.1))
+                            .foregroundStyle(staple ? Color.yellow : Color.secondary)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
                 }
+                .listRowInsets(EdgeInsets(top: 15, leading: 16, bottom: 15, trailing: 16))
             }
 
             if category == "Combo" {
-                Section {
-                    Button {
-                        showingGenerate = true
-                    } label: {
-                        Label("Generate with AI", systemImage: "wand.and.stars")
-                    }
-                }
-
                 Section {
                     ForEach(comboList.items.indices, id: \.self) { index in
                         if comboList.editingIndex == index {
@@ -311,21 +342,37 @@ private struct HealthItemForm: View {
                                 }
                                 if showNutrition {
                                     HStack(spacing: 4) {
-                                        TextField("Cal", text: $comboList.draftItem.calories)
-                                            .frame(width: 48)
-                                            .keyboardType(.decimalPad)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text("Cal").font(.caption2).foregroundStyle(.secondary).fixedSize()
+                                            TextField("", text: $comboList.draftItem.calories)
+                                                .font(.subheadline)
+                                                .frame(width: 56)
+                                                .keyboardType(.decimalPad)
+                                        }
                                         Text("|").foregroundStyle(.secondary)
-                                        TextField("Fat (g)", text: $comboList.draftItem.fat)
-                                            .frame(width: 48)
-                                            .keyboardType(.decimalPad)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text("Fat (g)").font(.caption2).foregroundStyle(.secondary).fixedSize()
+                                            TextField("", text: $comboList.draftItem.fat)
+                                                .font(.subheadline)
+                                                .frame(width: 56)
+                                                .keyboardType(.decimalPad)
+                                        }
                                         Text("|").foregroundStyle(.secondary)
-                                        TextField("Pro (g)", text: $comboList.draftItem.protein)
-                                            .frame(width: 48)
-                                            .keyboardType(.decimalPad)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text("Pro (g)").font(.caption2).foregroundStyle(.secondary).fixedSize()
+                                            TextField("", text: $comboList.draftItem.protein)
+                                                .font(.subheadline)
+                                                .frame(width: 56)
+                                                .keyboardType(.decimalPad)
+                                        }
                                         Text("|").foregroundStyle(.secondary)
-                                        TextField("Carbs (g)", text: $comboList.draftItem.carbs)
-                                            .frame(width: 56)
-                                            .keyboardType(.decimalPad)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text("Carb (g)").font(.caption2).foregroundStyle(.secondary).fixedSize()
+                                            TextField("", text: $comboList.draftItem.carbs)
+                                                .font(.subheadline)
+                                                .frame(width: 64)
+                                                .keyboardType(.decimalPad)
+                                        }
                                         if !Nutrition(
                                             calories: comboList.draftItem.calories,
                                             fat: comboList.draftItem.fat,
@@ -339,20 +386,15 @@ private struct HealthItemForm: View {
                                                 comboList.draftItem.carbs = ""
                                             } label: {
                                                 Text("Clear")
+                                                    .font(.caption)
                                                     .foregroundStyle(.blue)
                                             }
                                             .buttonStyle(.plain)
-                                            .padding(.leading, 8)
+                                            .padding(.leading, 4)
                                         }
                                         Spacer()
                                     }
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    if !comboList.draftItem.nutritionSource.isEmpty {
-                                        Text(comboList.draftItem.nutritionSource == "usda" ? "Source: USDA FoodData Central" : "Source: AI estimate")
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                    }
+                                    .padding(.top, 4)
                                 }
                             }
                         } else {
@@ -399,7 +441,7 @@ private struct HealthItemForm: View {
                     HStack {
                         Text("Combo Items")
                         Spacer()
-                        if showNutrition && comboList.items.contains(where: { !$0.name.isEmpty }) {
+                        if showNutrition && hasComboItems {
                             Button {
                                 Task { await runEstimate() }
                             } label: {
@@ -443,25 +485,40 @@ private struct HealthItemForm: View {
                         }
                         if showNutrition {
                             HStack(spacing: 4) {
-                                TextField("Cal", text: $comboList.newItem.calories)
-                                    .frame(width: 48)
-                                    .keyboardType(.decimalPad)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Cal").font(.caption2).foregroundStyle(.secondary).fixedSize()
+                                    TextField("", text: $comboList.newItem.calories)
+                                        .font(.subheadline)
+                                        .frame(width: 56)
+                                        .keyboardType(.decimalPad)
+                                }
                                 Text("|").foregroundStyle(.secondary)
-                                TextField("Fat (g)", text: $comboList.newItem.fat)
-                                    .frame(width: 48)
-                                    .keyboardType(.decimalPad)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Fat (g)").font(.caption2).foregroundStyle(.secondary).fixedSize()
+                                    TextField("", text: $comboList.newItem.fat)
+                                        .font(.subheadline)
+                                        .frame(width: 56)
+                                        .keyboardType(.decimalPad)
+                                }
                                 Text("|").foregroundStyle(.secondary)
-                                TextField("Pro (g)", text: $comboList.newItem.protein)
-                                    .frame(width: 48)
-                                    .keyboardType(.decimalPad)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Pro (g)").font(.caption2).foregroundStyle(.secondary).fixedSize()
+                                    TextField("", text: $comboList.newItem.protein)
+                                        .font(.subheadline)
+                                        .frame(width: 56)
+                                        .keyboardType(.decimalPad)
+                                }
                                 Text("|").foregroundStyle(.secondary)
-                                TextField("Carbs (g)", text: $comboList.newItem.carbs)
-                                    .frame(width: 56)
-                                    .keyboardType(.decimalPad)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Carb (g)").font(.caption2).foregroundStyle(.secondary).fixedSize()
+                                    TextField("", text: $comboList.newItem.carbs)
+                                        .font(.subheadline)
+                                        .frame(width: 64)
+                                        .keyboardType(.decimalPad)
+                                }
                                 Spacer()
                             }
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .padding(.top, 4)
                         }
                     }
                 }
@@ -546,14 +603,9 @@ private struct HealthItemForm: View {
                         }
                         Text("|").foregroundStyle(.secondary)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Carbs (g)").font(.caption).foregroundStyle(.secondary)
+                            Text("Carb (g)").font(.caption).foregroundStyle(.secondary)
                             TextField("", text: $carbs).keyboardType(.decimalPad)
                         }
-                    }
-                    if !itemNutritionSource.isEmpty {
-                        Text(itemNutritionSource == "usda" ? "Source: USDA FoodData Central" : "Source: AI estimate")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
                     }
                 } header: {
                     HStack {
@@ -700,6 +752,29 @@ private struct HealthItemForm: View {
                 }
             }
         }
+        .sheet(isPresented: $showingEdit) {
+            ComboEditView(comboItems: comboList.items, instructions: instructionList.items) { result in
+                applyComboEdit(result)
+            }
+        }
+        .sheet(isPresented: $showingBarcodeScan) {
+            BarcodeScanView { result in
+                if !result.title.isEmpty {
+                    title = result.title
+                }
+                let nutrition = Nutrition(calories: result.calories, fat: result.fat, protein: result.protein, carbs: result.carbs)
+                if !nutrition.isEmpty {
+                    calories = result.calories
+                    fat = result.fat
+                    protein = result.protein
+                    carbs = result.carbs
+                    itemNutritionKey = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+                if !result.serving.isEmpty && itemDescription.trimmingCharacters(in: .whitespaces).isEmpty {
+                    itemDescription = "Per \(result.serving)"
+                }
+            }
+        }
         .onAppear {
             guard !itemNutritionKeySeeded else { return }
             itemNutritionKeySeeded = true
@@ -710,11 +785,6 @@ private struct HealthItemForm: View {
             guard itemNutritionKeySeeded else { return }
             let hasNutrition = !Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs).isEmpty
             itemNutritionKey = hasNutrition ? title.trimmingCharacters(in: .whitespacesAndNewlines) : ""
-            // Only a manual edit clears the known source — runItemEstimate() sets its own
-            // source right after writing these same fields, while isItemEstimating is still true.
-            if !isItemEstimating {
-                itemNutritionSource = ""
-            }
         }
     }
 
@@ -768,12 +838,6 @@ private struct HealthItemForm: View {
             let previous = comboList.items[index]
             let pairingUnchanged = previous.name == name && previous.quantity == quantity
             let nutritionKey = pairingUnchanged ? (hasNutrition ? "\(name)|\(quantity)" : "") : previous.nutritionKey
-            // Keep the known source only if nothing about this item's nutrition actually changed —
-            // any manual edit to the numbers or the name/quantity makes the prior source stale.
-            let nutritionUnchanged = pairingUnchanged
-                && previous.calories == calories && previous.fat == fat
-                && previous.protein == protein && previous.carbs == carbs
-            let nutritionSource = nutritionUnchanged ? previous.nutritionSource : ""
             comboList.items[index] = ComboItem(
                 name: name,
                 quantity: quantity,
@@ -781,8 +845,7 @@ private struct HealthItemForm: View {
                 fat: fat,
                 protein: protein,
                 carbs: carbs,
-                nutritionKey: nutritionKey,
-                nutritionSource: nutritionSource
+                nutritionKey: nutritionKey
             )
         }
         comboList.editingIndex = nil
@@ -827,7 +890,6 @@ private struct HealthItemForm: View {
         protein = result.protein
         carbs = result.carbs
         itemNutritionKey = name
-        itemNutritionSource = result.source
     }
 
     private func runEstimate() async {
@@ -850,7 +912,32 @@ private struct HealthItemForm: View {
             comboList.items[idx].protein = result.protein
             comboList.items[idx].carbs = result.carbs
             comboList.items[idx].nutritionKey = "\(comboList.items[idx].name)|\(comboList.items[idx].quantity)"
-            comboList.items[idx].nutritionSource = result.source
         }
+    }
+
+    /// Merges an AI edit's results back in: ingredients whose name/quantity pairing is unchanged
+    /// keep their existing nutrition (skipped by Estimate); anything new or changed comes back
+    /// nutrition-blank so Estimate re-queries just those — which also covers a serving-size
+    /// change, since scaling invalidates every quantity's pairing at once.
+    private func applyComboEdit(_ result: ComboEditResponse) {
+        let previousByPairing = Dictionary(
+            comboList.items.map { ("\($0.name)|\($0.quantity)", $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        comboList.items = result.comboItems.map { item in
+            guard let previous = previousByPairing["\(item.name)|\(item.quantity)"] else { return item }
+            var merged = item
+            merged.calories = previous.calories
+            merged.fat = previous.fat
+            merged.protein = previous.protein
+            merged.carbs = previous.carbs
+            merged.nutritionKey = previous.nutritionKey
+            return merged
+        }
+        if !result.instructions.isEmpty {
+            instructionList.items = result.instructions
+        }
+        showNutrition = true
+        Task { await runEstimate() }
     }
 }

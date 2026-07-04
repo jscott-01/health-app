@@ -1,9 +1,10 @@
-"""One-time (or occasional) download of USDA FoodData Central's SR Legacy + Foundation
-datasets — the generic/whole-food data (raw meats, produce, dairy, grains, etc.), as
-opposed to Branded Foods, which is huge, changes monthly, and isn't worth bundling.
+"""One-time (or occasional) download of USDA FoodData Central's Foundation dataset —
+the generic whole-food data (raw meats, produce, dairy, grains, etc.), as opposed to
+Branded Foods (huge, changes monthly) or SR Legacy (excluded on manual review — mostly
+not useful for this app's purposes compared to Foundation's more curated data).
 
-SR Legacy is frozen (7,793 items, unchanged since April 2018) and Foundation grows slowly
-via new lab analyses, so this only needs to be re-run occasionally, not on every deploy.
+Foundation grows slowly via new lab analyses, so this only needs to be re-run
+occasionally, not on every deploy.
 
 Usage:
     cd backend && source .venv/bin/activate
@@ -29,16 +30,20 @@ PAGE_SIZE = 200  # USDA's documented upper limit for /foods/list
 
 # Stable USDA nutrient numbers — more robust than matching on name strings, which vary
 # (e.g. two separate "Energy" entries exist, in kJ and kcal; 208 is unambiguously kcal).
+# calories has two possible codes: SR Legacy-style items use 208 ("Energy", kcal); most
+# Foundation items instead report 957 ("Energy (Atwater General Factors)", also kcal) and
+# don't have 208 at all — without checking both, ~75% of Foundation items came back with
+# no calorie value.
 NUTRIENT_NUMBERS = {
-    "calories": "208",
-    "fat": "204",
-    "protein": "203",
-    "carbs": "205",
-    "saturated_fat": "606",
-    "cholesterol": "601",
-    "sodium": "307",
-    "fiber": "291",
-    "sugar": "269",
+    "calories": ("208", "957"),
+    "fat": ("204",),
+    "protein": ("203",),
+    "carbs": ("205",),
+    "saturated_fat": ("606",),
+    "cholesterol": ("601",),
+    "sodium": ("307",),
+    "fiber": ("291",),
+    "sugar": ("269",),
 }
 
 
@@ -66,8 +71,8 @@ def _extract_food(raw: dict) -> dict:
         "description": raw["description"],
         "data_type": raw["dataType"],
         "per_100g": {
-            key: nutrients_by_number.get(number)
-            for key, number in NUTRIENT_NUMBERS.items()
+            key: next((nutrients_by_number[n] for n in numbers if n in nutrients_by_number), None)
+            for key, numbers in NUTRIENT_NUMBERS.items()
         },
     }
 
@@ -95,7 +100,7 @@ def main() -> None:
         sys.exit(1)
 
     all_foods: list[dict] = []
-    for data_type in ["SR Legacy", "Foundation"]:
+    for data_type in ["Foundation"]:
         print(f"Downloading {data_type}...")
         all_foods.extend(download_dataset(api_key, data_type))
 

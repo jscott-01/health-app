@@ -12,6 +12,7 @@ struct ComboGenerateView: View {
     @State private var imageData: Data?
     @State private var isGenerating = false
     @State private var errorMessage: String?
+    @State private var showingCamera = false
 
     let onGenerate: (ComboGenerateResponse) -> Void
 
@@ -43,22 +44,37 @@ struct ComboGenerateView: View {
                 }
 
                 Section {
-                    PhotosPicker(selection: $selectedItem, matching: .images) {
-                        HStack {
-                            let hasPhoto = imageData != nil
-                            let labelText = hasPhoto ? "Photo Selected" : "Choose Photo"
-                            let labelIcon = hasPhoto ? "checkmark.circle.fill" : "photo"
-                            Label(labelText, systemImage: labelIcon)
-                                .foregroundStyle(hasPhoto ? Color.blue : Color.primary)
-                            Spacer()
-                            if imageData != nil {
-                                Button("Remove") {
-                                    imageData = nil
-                                    selectedItem = nil
-                                }
-                                .foregroundStyle(.red)
-                                .buttonStyle(.plain)
+                    HStack {
+                        PhotosPicker(selection: $selectedItem, matching: .images) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "photo")
+                                Text("Choose Photo")
                             }
+                        }
+                        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                            Spacer()
+                            Button {
+                                showingCamera = true
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "camera")
+                                    Text("Take Photo")
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    if imageData != nil {
+                        HStack {
+                            Label("Photo Selected", systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(.blue)
+                            Spacer()
+                            Button("Remove") {
+                                imageData = nil
+                                selectedItem = nil
+                            }
+                            .foregroundStyle(.red)
+                            .buttonStyle(.plain)
                         }
                     }
                 } header: {
@@ -103,6 +119,11 @@ struct ComboGenerateView: View {
             }
         }
         .interactiveDismissDisabled(isGenerating)
+        .fullScreenCover(isPresented: $showingCamera) {
+            CameraCaptureView { data in
+                imageData = compressedJPEG(from: data)
+            }
+        }
     }
 
     private var hasInput: Bool {

@@ -420,7 +420,7 @@ private struct HealthItemForm: View {
                                 if showNutrition {
                                     let item = comboList.items[index]
                                     let itemNutrition = Nutrition(calories: item.calories, fat: item.fat, protein: item.protein, carbs: item.carbs)
-                                    if let summary = itemNutrition.summary(labels: ["Cal:", "Fat:", "Pro:", "Carbs:"], separator: "  ") {
+                                    if let summary = itemNutrition.summary(labels: ["Cal:", "Fat:", "Pro:", "Carb:"], separator: "  ") {
                                         Text(summary)
                                             .font(.caption)
                                             .foregroundStyle(.secondary)

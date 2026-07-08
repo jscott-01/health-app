@@ -3,6 +3,7 @@ import SwiftUI
 struct ContentView: View {
     @StateObject private var viewModel = HealthViewModel()
     @State private var showingAdd = false
+    @State private var showingDiscover = false
     @State private var selection = Set<Int>()
     @State private var editMode: EditMode = .inactive
     @State private var activeFilters = Set<String>()
@@ -13,9 +14,59 @@ struct ContentView: View {
     @State private var isSearching = false
     @State private var isCondensed = true
     @State private var isAlphabetical = false
+    @State private var isRecordingMeal = false
+    @State private var recordingSelection = Set<Int>()
+    @State private var showRecordingSelectedOnly = false
+    @State private var savedActiveFilters = Set<String>()
+    @State private var savedActiveTagFilters = Set<String>()
+    @State private var savedSearchText = ""
     @FocusState private var searchFocused: Bool
 
+    private var isReviewingSelectedOnly: Bool {
+        isRecordingMeal && showRecordingSelectedOnly
+    }
+
+    /// Stashes the current meal/tag/search filters and clears them so every
+    /// selected item is visible, regardless of filter, while reviewing.
+    private func enterReviewingSelectedOnly() {
+        savedActiveFilters = activeFilters
+        savedActiveTagFilters = activeTagFilters
+        savedSearchText = searchText
+        activeFilters.removeAll()
+        activeTagFilters.removeAll()
+        searchText = ""
+        showRecordingSelectedOnly = true
+    }
+
+    /// Restores whatever filters were in place before reviewing began.
+    private func exitReviewingSelectedOnly() {
+        guard showRecordingSelectedOnly else { return }
+        activeFilters = savedActiveFilters
+        activeTagFilters = savedActiveTagFilters
+        searchText = savedSearchText
+        showRecordingSelectedOnly = false
+    }
+
+    private func enterRecordingMeal(preselecting id: Int? = nil) {
+        withAnimation {
+            isRecordingMeal = true
+            editMode = .active
+            recordingSelection = id.map { Set([$0]) } ?? []
+            showRecordingSelectedOnly = false
+            isSearching = true
+        }
+    }
+
     private var filteredHealths: [HealthItem] {
+        if isReviewingSelectedOnly {
+            var results = viewModel.healths.filter { recordingSelection.contains($0.id) }
+            if isAlphabetical {
+                results = results.sorted {
+                    $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
+                }
+            }
+            return results
+        }
         var results = viewModel.healths
         if !activeFilters.isEmpty {
             results = results.filter {
@@ -98,6 +149,9 @@ struct ContentView: View {
                 .buttonStyle(.plain)
                 .padding(.leading, 10)
             }
+            .disabled(isReviewingSelectedOnly)
+            .opacity(isReviewingSelectedOnly ? 0.4 : 1.0)
+            .animation(.default, value: isReviewingSelectedOnly)
             Spacer()
             Button {
                 withAnimation { isCondensed.toggle() }
@@ -108,27 +162,39 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             .padding(.trailing, 2)
-            Button {
-                withAnimation { isAlphabetical.toggle() }
-            } label: {
-                Image(systemName: "textformat.abc")
-                    .foregroundStyle(isAlphabetical ? Color.blue : Color.secondary)
-                    .font(.system(size: 16))
-            }
-            .buttonStyle(.plain)
-            .padding(.trailing, 2)
-            Button {
-                withAnimation {
-                    isSearching.toggle()
-                    if isSearching { searchFocused = true }
-                    else { searchText = ""; searchFocused = false }
+            if isReviewingSelectedOnly {
+                Button {
+                    recordingSelection.removeAll()
+                } label: {
+                    Text("Clear")
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(.blue)
                 }
-            } label: {
-                Image(systemName: isSearching ? "magnifyingglass.circle.fill" : "magnifyingglass")
-                    .foregroundStyle(isSearching ? .blue : .secondary)
-                    .font(.system(size: 20))
+                .buttonStyle(.plain)
+            } else {
+                Button {
+                    withAnimation { isAlphabetical.toggle() }
+                } label: {
+                    Image(systemName: "textformat.abc")
+                        .foregroundStyle(isAlphabetical ? Color.blue : Color.secondary)
+                        .font(.system(size: 16))
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, 2)
+                Button {
+                    withAnimation {
+                        isSearching.toggle()
+                        if isSearching { searchFocused = true }
+                        else { searchText = ""; searchFocused = false }
+                    }
+                } label: {
+                    Image(systemName: isSearching ? "magnifyingglass.circle.fill" : "magnifyingglass")
+                        .foregroundStyle(isSearching ? .blue : .secondary)
+                        .font(.system(size: 20))
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -145,14 +211,18 @@ struct ContentView: View {
                 .submitLabel(.search)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
+                .disabled(isReviewingSelectedOnly)
             if !searchText.isEmpty {
                 Button { searchText = "" } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
+                .disabled(isReviewingSelectedOnly)
             }
         }
+        .opacity(isReviewingSelectedOnly ? 0.4 : 1.0)
+        .animation(.default, value: isReviewingSelectedOnly)
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .background(Color(.systemGroupedBackground))
@@ -186,17 +256,33 @@ struct ContentView: View {
                             }
                         }
                     } else {
-                        List(selection: $selection) {
+                        List(selection: isRecordingMeal ? $recordingSelection : $selection) {
                             ForEach(filteredHealths) { health in
-                                HealthRow(health: health, isCondensed: isCondensed, availableTags: availableTags) { values in
-                                    await viewModel.rename(health, values: values)
+                                HealthRow(
+                                    health: health,
+                                    isCondensed: isCondensed,
+                                    isRecording: isRecordingMeal,
+                                    isReviewingSelection: isReviewingSelectedOnly,
+                                    availableTags: availableTags,
+                                    onRename: { values in await viewModel.rename(health, values: values) }
+                                )
+                                .listRowBackground(isReviewingSelectedOnly ? Color(.systemBackground) : nil)
+                                .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                                    if !isRecordingMeal {
+                                        Button {
+                                            enterRecordingMeal(preselecting: health.id)
+                                        } label: {
+                                            Label("Add", systemImage: "fork.knife.circle")
+                                        }
+                                        .tint(.blue)
+                                    }
                                 }
                             }
                             .onDelete(perform: editMode == .inactive ? { offsets in
                                 let ids = Set(offsets.map { filteredHealths[$0].id })
                                 Task { await viewModel.deleteByIDs(ids) }
                             } : nil)
-                            .onMove(perform: (activeFilters.isEmpty && !isAlphabetical) ? { from, to in
+                            .onMove(perform: (activeFilters.isEmpty && !isAlphabetical && !isRecordingMeal) ? { from, to in
                                 viewModel.move(from: from, to: to)
                             } : nil)
                         }
@@ -212,57 +298,111 @@ struct ContentView: View {
                     }
                 }
             }
+            .onChange(of: recordingSelection) { _, new in
+                if new.isEmpty { exitReviewingSelectedOnly() }
+            }
             .navigationTitle("")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(editMode == .active ? "Done" : "Edit") {
+                    Button(isRecordingMeal ? "Cancel" : (editMode == .active ? "Done" : "Edit")) {
                         withAnimation {
-                            editMode = editMode == .active ? .inactive : .active
-                            if editMode == .inactive { selection.removeAll() }
+                            if isRecordingMeal {
+                                exitReviewingSelectedOnly()
+                                isRecordingMeal = false
+                                editMode = .inactive
+                                recordingSelection.removeAll()
+                                isSearching = false
+                                searchText = ""
+                                searchFocused = false
+                            } else {
+                                editMode = editMode == .active ? .inactive : .active
+                                if editMode == .inactive { selection.removeAll() }
+                            }
                         }
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     if editMode == .active {
-                        HStack(spacing: 12) {
-                            Button {
-                                showingBulkTag = true
-                            } label: {
-                                Image(systemName: "tag")
-                            }
-                            .disabled(selection.isEmpty)
-                            Button(role: .destructive) {
-                                Task {
-                                    await viewModel.deleteByIDs(selection)
-                                    selection.removeAll()
-                                    editMode = .inactive
+                        if isRecordingMeal {
+                            HStack(spacing: 12) {
+                                Button {
+                                    // Deliberately not wrapped in withAnimation: newly
+                                    // (un)filtered-in rows need a render pass before List
+                                    // picks up their selection state from recordingSelection,
+                                    // and animating that changes lag reads as the checkmark
+                                    // flickering off and back on for those rows.
+                                    if showRecordingSelectedOnly {
+                                        exitReviewingSelectedOnly()
+                                    } else {
+                                        enterReviewingSelectedOnly()
+                                    }
+                                } label: {
+                                    Image(systemName: showRecordingSelectedOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                                 }
-                            } label: {
-                                Text(selection.isEmpty ? "Delete" : "Delete (\(selection.count))")
+                                .disabled(recordingSelection.isEmpty)
+                                Button {
+                                    // Recording action is handled separately.
+                                } label: {
+                                    Text(recordingSelection.isEmpty ? "Add" : "Add (\(recordingSelection.count))")
+                                }
+                                .disabled(recordingSelection.isEmpty)
                             }
-                            .disabled(selection.isEmpty)
+                        } else {
+                            HStack(spacing: 12) {
+                                Button {
+                                    showingBulkTag = true
+                                } label: {
+                                    Image(systemName: "tag")
+                                }
+                                .disabled(selection.isEmpty)
+                                Button(role: .destructive) {
+                                    Task {
+                                        await viewModel.deleteByIDs(selection)
+                                        selection.removeAll()
+                                        editMode = .inactive
+                                    }
+                                } label: {
+                                    Text(selection.isEmpty ? "Delete" : "Delete (\(selection.count))")
+                                }
+                                .disabled(selection.isEmpty)
+                            }
                         }
                     } else {
                         HStack(spacing: 2) {
+                            Button {
+                                enterRecordingMeal()
+                            } label: {
+                                Image(systemName: "fork.knife.circle")
+                            }
+                            Button {
+                                showingDiscover = true
+                            } label: {
+                                Image(systemName: "sparkles")
+                            }
+                            .padding(.leading, 12)
                             Button { Task { await viewModel.undo() } } label: {
                                 Image(systemName: "arrow.uturn.backward")
                             }
                             .disabled(!viewModel.canUndo)
+                            .padding(.leading, 12)
                             Button { Task { await viewModel.redo() } } label: {
                                 Image(systemName: "arrow.uturn.forward")
                             }
                             .disabled(!viewModel.canRedo)
-                            .padding(.leading, 6)
+                            .padding(.leading, 12)
                             Button { showingAdd = true } label: {
                                 Image(systemName: "plus")
                             }
-                            .padding(.leading, 10)
+                            .padding(.leading, 12)
                         }
                     }
                 }
             }
             .sheet(isPresented: $showingAdd) {
                 AddHealthView(availableTags: availableTags) { item in await viewModel.addHealth(item) }
+            }
+            .sheet(isPresented: $showingDiscover) {
+                DiscoverView()
             }
             .sheet(isPresented: $showingTagFilter) {
                 TagFilterView(viewModel: viewModel, selectedTags: activeTagFilters) { newSelection in
@@ -298,26 +438,75 @@ struct ContentView: View {
 private struct HealthRow: View {
     let health: HealthItem
     let isCondensed: Bool
+    let isRecording: Bool
+    let isReviewingSelection: Bool
     let availableTags: [String]
     let onRename: (NewHealthItem) async -> Void
 
     @Environment(\.editMode) private var editMode
+    @AppStorage("netCarbsEnabled") private var netCarbsEnabled = true
+    @AppStorage("displayFiberEnabled") private var displayFiberEnabled = false
     @State private var showingEdit = false
     @State private var isExpanded = false
     @State private var servingsText: String = "1"
     @State private var isEditingServings = false
+    @State private var recordServingsText: String = "1"
+    @State private var itemQuantityText: String = "1"
+    @FocusState private var isRecordQuantityFocused: Bool
     @State private var disabledItems = Set<Int>()
     @State private var disabledInstructions = Set<Int>()
 
+    private static func servingsDefaultsKey(for id: Int) -> String { "combo_servings_\(id)" }
+
+    init(health: HealthItem, isCondensed: Bool, isRecording: Bool, isReviewingSelection: Bool, availableTags: [String], onRename: @escaping (NewHealthItem) async -> Void) {
+        self.health = health
+        self.isCondensed = isCondensed
+        self.isRecording = isRecording
+        self.isReviewingSelection = isReviewingSelection
+        self.availableTags = availableTags
+        self.onRename = onRename
+        let saved = UserDefaults.standard.string(forKey: Self.servingsDefaultsKey(for: health.id)) ?? "1"
+        _servingsText = State(initialValue: saved)
+        _recordServingsText = State(initialValue: saved)
+    }
+
+    private var isDeleteMode: Bool {
+        editMode?.wrappedValue == .active && !isRecording
+    }
+
     var body: some View {
+        rowContent
+            // Blocks List's default tap-anywhere-to-toggle-selection over our own
+            // content while reviewing; List's native leading checkmark (outside this
+            // content, still shown since editMode stays active) remains the only way
+            // to deselect. Kept as a stable modifier (rather than an if/else branch)
+            // so toggling the filter doesn't tear down and rebuild the row, which was
+            // causing its selection checkmark to flicker off and back on.
+            .gesture(TapGesture().onEnded {}, including: isReviewingSelection ? .all : .subviews)
+        .onChange(of: editMode?.wrappedValue) { _, mode in
+            if mode == .active { isExpanded = false }
+        }
+        // One-way: editing the expanded detail's Servings value also updates the
+        // record-mode quantity, but editing the record-mode quantity directly
+        // should not push back into the detail Servings value.
+        .onChange(of: servingsText) { _, new in
+            recordServingsText = new
+            UserDefaults.standard.set(new, forKey: Self.servingsDefaultsKey(for: health.id))
+        }
+        .sheet(isPresented: $showingEdit) {
+            EditHealthView(item: health, availableTags: availableTags, onSave: onRename)
+        }
+    }
+
+    private var rowContent: some View {
         VStack(alignment: .leading, spacing: 4) {
-            let itemNutrition = Nutrition(calories: health.calories, fat: health.fat, protein: health.protein, carbs: health.carbs)
+            let itemNutrition = Nutrition(calories: health.calories, fat: health.fat, protein: health.protein, carbs: health.carbs, fiber: health.fiber)
             let hasItemNutrition = !itemNutrition.isEmpty
 
-            // Line 1: title · category badge · pencil
+            // Line 1: title · category badge · pencil (or record quantity)
             HStack {
                 Text(health.title)
-                if editMode?.wrappedValue != .active &&
+                if !isDeleteMode &&
                    ((health.category == "Combo" && (!health.comboItems.isEmpty || !health.instructions.isEmpty || !health.links.isEmpty)) ||
                     (health.category == "Item" && (!health.itemDescription.isEmpty || !health.links.isEmpty || hasItemNutrition)) ||
                     !health.tags.isEmpty) {
@@ -333,7 +522,7 @@ private struct HealthRow: View {
                     .buttonStyle(.plain)
                 }
                 Spacer()
-                if editMode?.wrappedValue != .active {
+                if !isDeleteMode {
                     Text(health.category.lowercased())
                         .font(.caption2)
                         .fontWeight(.semibold)
@@ -342,13 +531,19 @@ private struct HealthRow: View {
                         .background(health.category == "Combo" ? Color.orange.opacity(0.15) : Color.blue.opacity(0.15))
                         .foregroundStyle(health.category == "Combo" ? Color.orange : Color.blue)
                         .clipShape(Capsule())
-                    Button { showingEdit = true } label: {
-                        Image(systemName: "pencil")
-                            .foregroundStyle(.secondary)
-                            .imageScale(.large)
-                            .font(.title3)
+                    if isRecording {
+                        recordValueEditor(
+                            text: health.category == "Combo" ? $recordServingsText : $itemQuantityText
+                        )
+                    } else {
+                        Button { showingEdit = true } label: {
+                            Image(systemName: "pencil")
+                                .foregroundStyle(.secondary)
+                                .imageScale(.large)
+                                .font(.title3)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
             }
 
@@ -356,9 +551,9 @@ private struct HealthRow: View {
             let hasExpandable = (health.category == "Combo" && (!health.comboItems.isEmpty || !health.instructions.isEmpty || !health.links.isEmpty)) ||
                                 (health.category == "Item" && (!health.itemDescription.isEmpty || !health.links.isEmpty || hasItemNutrition)) ||
                                 !health.tags.isEmpty
-            if editMode?.wrappedValue != .active && (!isCondensed || (isExpanded && hasExpandable)) {
+            if !isDeleteMode && (!isCondensed || (isExpanded && hasExpandable)) {
                 HStack(spacing: 6) {
-                    if health.category == "Item" && !isExpanded, let summary = itemNutrition.summary() {
+                    if health.category == "Item" && !isExpanded, let summary = itemNutrition.summary(netCarbsEnabled: netCarbsEnabled, displayFiberEnabled: displayFiberEnabled) {
                         Text(summary)
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -391,7 +586,7 @@ private struct HealthRow: View {
             // Description + links (items only, expanded)
             if isExpanded && health.category == "Item" && (!health.itemDescription.isEmpty || !health.links.isEmpty || hasItemNutrition) {
                 VStack(alignment: .leading, spacing: 4) {
-                    if let summary = itemNutrition.summary() {
+                    if let summary = itemNutrition.summary(netCarbsEnabled: netCarbsEnabled, displayFiberEnabled: displayFiberEnabled) {
                         Text("Nutrition")
                             .font(.subheadline)
                             .fontWeight(.semibold)
@@ -460,8 +655,9 @@ private struct HealthRow: View {
                         let totalFat  = activeItems.compactMap { Double($0.fat) }.reduce(0, +) * servings
                         let totalPro  = activeItems.compactMap { Double($0.protein) }.reduce(0, +) * servings
                         let totalCarb = activeItems.compactMap { Double($0.carbs) }.reduce(0, +) * servings
+                        let totalFiber = activeItems.compactMap { Double($0.fiber) }.reduce(0, +) * servings
                         let hasNutrition = activeItems.contains {
-                            !Nutrition(calories: $0.calories, fat: $0.fat, protein: $0.protein, carbs: $0.carbs).isEmpty
+                            !Nutrition(calories: $0.calories, fat: $0.fat, protein: $0.protein, carbs: $0.carbs, fiber: $0.fiber).isEmpty
                         }
                         if health.showNutrition && hasNutrition {
                             let fmt: (Double) -> String = {
@@ -472,9 +668,10 @@ private struct HealthRow: View {
                                 calories: totalCal  > 0 ? fmt(totalCal)  : "",
                                 fat:      totalFat  > 0 ? fmt(totalFat)  : "",
                                 protein:  totalPro  > 0 ? fmt(totalPro)  : "",
-                                carbs:    totalCarb > 0 ? fmt(totalCarb) : ""
+                                carbs:    totalCarb > 0 ? fmt(totalCarb) : "",
+                                fiber:    totalFiber > 0 ? fmt(totalFiber) : ""
                             )
-                            if let summary = totals.summary() {
+                            if let summary = totals.summary(netCarbsEnabled: netCarbsEnabled, displayFiberEnabled: displayFiberEnabled) {
                                 Text("Nutrition")
                                     .font(.subheadline)
                                     .fontWeight(.semibold)
@@ -681,11 +878,30 @@ private struct HealthRow: View {
             }
         }
         .contentShape(Rectangle())
-        .onChange(of: editMode?.wrappedValue) { _, mode in
-            if mode == .active { isExpanded = false }
-        }
-        .sheet(isPresented: $showingEdit) {
-            EditHealthView(item: health, availableTags: availableTags, onSave: onRename)
+    }
+
+    private func recordValueEditor(text: Binding<String>) -> some View {
+        HStack(spacing: 8) {
+            Rectangle()
+                .fill(Color.gray.opacity(0.25))
+                .frame(width: 1, height: 18)
+            TextField("1", text: text)
+                .font(.subheadline)
+                .fontWeight(.semibold)
+                .foregroundStyle(.blue)
+                .keyboardType(.decimalPad)
+                .multilineTextAlignment(.leading)
+                .frame(width: 32)
+                .focused($isRecordQuantityFocused)
+                .onChange(of: text.wrappedValue) { _, new in
+                    let filtered = new.filter { $0.isNumber || $0 == "." || $0 == "/" }
+                    if filtered != new { text.wrappedValue = filtered }
+                }
+                .onChange(of: isRecordQuantityFocused) { wasFocused, focused in
+                    if wasFocused && !focused && text.wrappedValue.isEmpty {
+                        text.wrappedValue = "1"
+                    }
+                }
         }
     }
 

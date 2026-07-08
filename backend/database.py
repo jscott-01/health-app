@@ -15,6 +15,7 @@ def init_db() -> None:
     SQLModel.metadata.create_all(engine)
     _ensure_tags_column()
     _ensure_source_column()
+    _ensure_fiber_column()
 
 
 def _ensure_tags_column() -> None:
@@ -32,6 +33,15 @@ def _ensure_source_column() -> None:
         columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(health)")}
         if "source" not in columns:
             conn.exec_driver_sql("ALTER TABLE health ADD COLUMN source TEXT DEFAULT 'user'")
+            conn.commit()
+
+
+def _ensure_fiber_column() -> None:
+    """Add the fiber column to health.db files created before fiber existed."""
+    with engine.connect() as conn:
+        columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(health)")}
+        if "fiber" not in columns:
+            conn.exec_driver_sql("ALTER TABLE health ADD COLUMN fiber TEXT DEFAULT ''")
             conn.commit()
 
 

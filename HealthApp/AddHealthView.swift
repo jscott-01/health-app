@@ -13,6 +13,7 @@ struct AddHealthView: View {
     @State private var fat = ""
     @State private var protein = ""
     @State private var carbs = ""
+    @State private var fiber = ""
     @State private var showNutrition = true
     @State private var comboList = DraftList(blank: ComboItem(name: ""))
     @FocusState private var focusedComboIndex: Int?
@@ -37,6 +38,7 @@ struct AddHealthView: View {
                 fat: $fat,
                 protein: $protein,
                 carbs: $carbs,
+                fiber: $fiber,
                 showNutrition: $showNutrition,
                 comboList: $comboList,
                 focusedComboIndex: $focusedComboIndex,
@@ -69,6 +71,7 @@ struct AddHealthView: View {
                             fat: category == "Item" ? fat : "",
                             protein: category == "Item" ? protein : "",
                             carbs: category == "Item" ? carbs : "",
+                            fiber: category == "Item" ? fiber : "",
                             comboItems: category == "Combo" ? comboList.items : [],
                             instructions: category == "Combo" ? instructionList.items : [],
                             links: linkList.items,
@@ -97,6 +100,7 @@ struct EditHealthView: View {
     @State private var fat: String
     @State private var protein: String
     @State private var carbs: String
+    @State private var fiber: String
     @State private var showNutrition: Bool
     @State private var comboList: DraftList<ComboItem>
     @FocusState private var focusedComboIndex: Int?
@@ -125,6 +129,7 @@ struct EditHealthView: View {
         _fat            = State(initialValue: item.fat)
         _protein        = State(initialValue: item.protein)
         _carbs          = State(initialValue: item.carbs)
+        _fiber          = State(initialValue: item.fiber)
         _showNutrition  = State(initialValue: item.showNutrition)
         _comboList       = State(initialValue: DraftList(blank: ComboItem(name: ""), items: item.comboItems))
         _instructionList = State(initialValue: DraftList(blank: "", items: item.instructions))
@@ -147,6 +152,7 @@ struct EditHealthView: View {
                 fat: $fat,
                 protein: $protein,
                 carbs: $carbs,
+                fiber: $fiber,
                 showNutrition: $showNutrition,
                 comboList: $comboList,
                 focusedComboIndex: $focusedComboIndex,
@@ -180,6 +186,7 @@ struct EditHealthView: View {
                             fat: category == "Item" ? fat : "",
                             protein: category == "Item" ? protein : "",
                             carbs: category == "Item" ? carbs : "",
+                            fiber: category == "Item" ? fiber : "",
                             comboItems: category == "Combo" ? comboList.items : [],
                             instructions: category == "Combo" ? instructionList.items : [],
                             links: linkList.items,
@@ -210,6 +217,7 @@ private struct HealthItemForm: View {
     @Binding var fat: String
     @Binding var protein: String
     @Binding var carbs: String
+    @Binding var fiber: String
     @Binding var showNutrition: Bool
     @Binding var comboList: DraftList<ComboItem>
     var focusedComboIndex: FocusState<Int?>.Binding
@@ -236,6 +244,7 @@ private struct HealthItemForm: View {
     /// changed since. Seeded from existing data once, on first appearance.
     @State private var itemNutritionKey = ""
     @State private var itemNutritionKeySeeded = false
+    @AppStorage("netCarbsEnabled") private var netCarbsEnabled = true
 
     private let meals = ["Breakfast", "Lunch", "Dinner", "Snack"]
 
@@ -341,56 +350,66 @@ private struct HealthItemForm: View {
                                     .buttonStyle(.plain)
                                 }
                                 if showNutrition {
-                                    HStack(spacing: 4) {
+                                    HStack(spacing: 2) {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text("Cal").font(.caption2).foregroundStyle(.secondary).fixedSize()
                                             TextField("", text: $comboList.draftItem.calories)
                                                 .font(.subheadline)
-                                                .frame(width: 56)
+                                                .frame(width: 50)
                                                 .keyboardType(.decimalPad)
                                         }
-                                        Text("|").foregroundStyle(.secondary)
+                                        Text("|").font(.caption2).foregroundStyle(.secondary)
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text("Fat (g)").font(.caption2).foregroundStyle(.secondary).fixedSize()
                                             TextField("", text: $comboList.draftItem.fat)
                                                 .font(.subheadline)
-                                                .frame(width: 56)
+                                                .frame(width: 50)
                                                 .keyboardType(.decimalPad)
                                         }
-                                        Text("|").foregroundStyle(.secondary)
+                                        Text("|").font(.caption2).foregroundStyle(.secondary)
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text("Pro (g)").font(.caption2).foregroundStyle(.secondary).fixedSize()
                                             TextField("", text: $comboList.draftItem.protein)
                                                 .font(.subheadline)
-                                                .frame(width: 56)
+                                                .frame(width: 50)
                                                 .keyboardType(.decimalPad)
                                         }
-                                        Text("|").foregroundStyle(.secondary)
+                                        Text("|").font(.caption2).foregroundStyle(.secondary)
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text("Carb (g)").font(.caption2).foregroundStyle(.secondary).fixedSize()
                                             TextField("", text: $comboList.draftItem.carbs)
                                                 .font(.subheadline)
-                                                .frame(width: 64)
+                                                .frame(width: 50)
+                                                .keyboardType(.decimalPad)
+                                        }
+                                        Text("|").font(.caption2).foregroundStyle(.secondary)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text("Fiber (g)").font(.caption2).foregroundStyle(.secondary).fixedSize()
+                                            TextField("", text: $comboList.draftItem.fiber)
+                                                .font(.subheadline)
+                                                .frame(width: 50)
                                                 .keyboardType(.decimalPad)
                                         }
                                         if !Nutrition(
                                             calories: comboList.draftItem.calories,
                                             fat: comboList.draftItem.fat,
                                             protein: comboList.draftItem.protein,
-                                            carbs: comboList.draftItem.carbs
+                                            carbs: comboList.draftItem.carbs,
+                                            fiber: comboList.draftItem.fiber
                                         ).isEmpty {
                                             Button {
                                                 comboList.draftItem.calories = ""
                                                 comboList.draftItem.fat = ""
                                                 comboList.draftItem.protein = ""
                                                 comboList.draftItem.carbs = ""
+                                                comboList.draftItem.fiber = ""
                                             } label: {
                                                 Text("Clear")
                                                     .font(.caption)
                                                     .foregroundStyle(.blue)
                                             }
                                             .buttonStyle(.plain)
-                                            .padding(.leading, 4)
+                                            .padding(.leading, 2)
                                         }
                                         Spacer()
                                     }
@@ -419,8 +438,8 @@ private struct HealthItemForm: View {
                                 }
                                 if showNutrition {
                                     let item = comboList.items[index]
-                                    let itemNutrition = Nutrition(calories: item.calories, fat: item.fat, protein: item.protein, carbs: item.carbs)
-                                    if let summary = itemNutrition.summary(labels: ["Cal:", "Fat:", "Pro:", "Carb:"], separator: "  ") {
+                                    let itemNutrition = Nutrition(calories: item.calories, fat: item.fat, protein: item.protein, carbs: item.carbs, fiber: item.fiber)
+                                    if let summary = itemNutrition.summary(labels: ["Cal:", "Fat:", "Pro:", "Carb:", "Fiber:"], separator: "  ", netCarbsEnabled: netCarbsEnabled) {
                                         Text(summary)
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
@@ -484,36 +503,44 @@ private struct HealthItemForm: View {
                                 .disabled(comboList.newItem.name.trimmingCharacters(in: .whitespaces).isEmpty)
                         }
                         if showNutrition {
-                            HStack(spacing: 4) {
+                            HStack(spacing: 2) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Cal").font(.caption2).foregroundStyle(.secondary).fixedSize()
                                     TextField("", text: $comboList.newItem.calories)
                                         .font(.subheadline)
-                                        .frame(width: 56)
+                                        .frame(width: 50)
                                         .keyboardType(.decimalPad)
                                 }
-                                Text("|").foregroundStyle(.secondary)
+                                Text("|").font(.caption2).foregroundStyle(.secondary)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Fat (g)").font(.caption2).foregroundStyle(.secondary).fixedSize()
                                     TextField("", text: $comboList.newItem.fat)
                                         .font(.subheadline)
-                                        .frame(width: 56)
+                                        .frame(width: 50)
                                         .keyboardType(.decimalPad)
                                 }
-                                Text("|").foregroundStyle(.secondary)
+                                Text("|").font(.caption2).foregroundStyle(.secondary)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Pro (g)").font(.caption2).foregroundStyle(.secondary).fixedSize()
                                     TextField("", text: $comboList.newItem.protein)
                                         .font(.subheadline)
-                                        .frame(width: 56)
+                                        .frame(width: 50)
                                         .keyboardType(.decimalPad)
                                 }
-                                Text("|").foregroundStyle(.secondary)
+                                Text("|").font(.caption2).foregroundStyle(.secondary)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Carb (g)").font(.caption2).foregroundStyle(.secondary).fixedSize()
                                     TextField("", text: $comboList.newItem.carbs)
                                         .font(.subheadline)
-                                        .frame(width: 64)
+                                        .frame(width: 50)
+                                        .keyboardType(.decimalPad)
+                                }
+                                Text("|").font(.caption2).foregroundStyle(.secondary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Fiber (g)").font(.caption2).foregroundStyle(.secondary).fixedSize()
+                                    TextField("", text: $comboList.newItem.fiber)
+                                        .font(.subheadline)
+                                        .frame(width: 50)
                                         .keyboardType(.decimalPad)
                                 }
                                 Spacer()
@@ -606,15 +633,20 @@ private struct HealthItemForm: View {
                             Text("Carb (g)").font(.caption).foregroundStyle(.secondary)
                             TextField("", text: $carbs).keyboardType(.decimalPad)
                         }
+                        Text("|").foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Fiber (g)").font(.caption).foregroundStyle(.secondary)
+                            TextField("", text: $fiber).keyboardType(.decimalPad)
+                        }
                     }
                 } header: {
                     HStack {
                         Text("Nutrition")
                         Spacer().frame(width: 15)
-                        let hasNutrition = !Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs).isEmpty
+                        let hasNutrition = !Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs, fiber: fiber).isEmpty
                         if hasNutrition {
                             Button {
-                                calories = ""; fat = ""; protein = ""; carbs = ""
+                                calories = ""; fat = ""; protein = ""; carbs = ""; fiber = ""
                             } label: {
                                 Text("Clear")
                                     .font(.caption)
@@ -762,12 +794,13 @@ private struct HealthItemForm: View {
                 if !result.title.isEmpty {
                     title = result.title
                 }
-                let nutrition = Nutrition(calories: result.calories, fat: result.fat, protein: result.protein, carbs: result.carbs)
+                let nutrition = Nutrition(calories: result.calories, fat: result.fat, protein: result.protein, carbs: result.carbs, fiber: result.fiber)
                 if !nutrition.isEmpty {
                     calories = result.calories
                     fat = result.fat
                     protein = result.protein
                     carbs = result.carbs
+                    fiber = result.fiber
                     itemNutritionKey = title.trimmingCharacters(in: .whitespacesAndNewlines)
                 }
                 if !result.serving.isEmpty && itemDescription.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -778,12 +811,12 @@ private struct HealthItemForm: View {
         .onAppear {
             guard !itemNutritionKeySeeded else { return }
             itemNutritionKeySeeded = true
-            let hasNutrition = !Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs).isEmpty
+            let hasNutrition = !Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs, fiber: fiber).isEmpty
             itemNutritionKey = hasNutrition ? title.trimmingCharacters(in: .whitespacesAndNewlines) : ""
         }
-        .onChange(of: "\(calories)|\(fat)|\(protein)|\(carbs)") { _, _ in
+        .onChange(of: "\(calories)|\(fat)|\(protein)|\(carbs)|\(fiber)") { _, _ in
             guard itemNutritionKeySeeded else { return }
-            let hasNutrition = !Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs).isEmpty
+            let hasNutrition = !Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs, fiber: fiber).isEmpty
             itemNutritionKey = hasNutrition ? title.trimmingCharacters(in: .whitespacesAndNewlines) : ""
         }
     }
@@ -811,7 +844,8 @@ private struct HealthItemForm: View {
         let fat = comboList.newItem.fat.trimmingCharacters(in: .whitespacesAndNewlines)
         let protein = comboList.newItem.protein.trimmingCharacters(in: .whitespacesAndNewlines)
         let carbs = comboList.newItem.carbs.trimmingCharacters(in: .whitespacesAndNewlines)
-        let hasNutrition = !Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs).isEmpty
+        let fiber = comboList.newItem.fiber.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasNutrition = !Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs, fiber: fiber).isEmpty
         comboList.items.append(ComboItem(
             name: name,
             quantity: quantity,
@@ -819,6 +853,7 @@ private struct HealthItemForm: View {
             fat: fat,
             protein: protein,
             carbs: carbs,
+            fiber: fiber,
             nutritionKey: hasNutrition ? "\(name)|\(quantity)" : ""
         ))
         comboList.newItem = ComboItem(name: "")
@@ -832,7 +867,8 @@ private struct HealthItemForm: View {
             let fat = comboList.draftItem.fat.trimmingCharacters(in: .whitespacesAndNewlines)
             let protein = comboList.draftItem.protein.trimmingCharacters(in: .whitespacesAndNewlines)
             let carbs = comboList.draftItem.carbs.trimmingCharacters(in: .whitespacesAndNewlines)
-            let hasNutrition = !Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs).isEmpty
+            let fiber = comboList.draftItem.fiber.trimmingCharacters(in: .whitespacesAndNewlines)
+            let hasNutrition = !Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs, fiber: fiber).isEmpty
             // Only treat nutrition as freshly confirmed if the name/quantity pairing didn't
             // change in this edit — otherwise carry the old (now-stale) key so Estimate re-checks it.
             let previous = comboList.items[index]
@@ -845,6 +881,7 @@ private struct HealthItemForm: View {
                 fat: fat,
                 protein: protein,
                 carbs: carbs,
+                fiber: fiber,
                 nutritionKey: nutritionKey
             )
         }
@@ -877,7 +914,7 @@ private struct HealthItemForm: View {
     private func runItemEstimate() async {
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
-        let hasNutrition = !Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs).isEmpty
+        let hasNutrition = !Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs, fiber: fiber).isEmpty
         guard !hasNutrition || itemNutritionKey != name else { return }
 
         isItemEstimating = true
@@ -889,13 +926,14 @@ private struct HealthItemForm: View {
         fat = result.fat
         protein = result.protein
         carbs = result.carbs
+        fiber = result.fiber
         itemNutritionKey = name
     }
 
     private func runEstimate() async {
         let staleIndices = comboList.items.indices.filter { idx in
             let item = comboList.items[idx]
-            let hasNutrition = !Nutrition(calories: item.calories, fat: item.fat, protein: item.protein, carbs: item.carbs).isEmpty
+            let hasNutrition = !Nutrition(calories: item.calories, fat: item.fat, protein: item.protein, carbs: item.carbs, fiber: item.fiber).isEmpty
             return !hasNutrition || item.nutritionKey != "\(item.name)|\(item.quantity)"
         }
         guard !staleIndices.isEmpty else { return }
@@ -911,6 +949,7 @@ private struct HealthItemForm: View {
             comboList.items[idx].fat = result.fat
             comboList.items[idx].protein = result.protein
             comboList.items[idx].carbs = result.carbs
+            comboList.items[idx].fiber = result.fiber
             comboList.items[idx].nutritionKey = "\(comboList.items[idx].name)|\(comboList.items[idx].quantity)"
         }
     }
@@ -931,6 +970,7 @@ private struct HealthItemForm: View {
             merged.fat = previous.fat
             merged.protein = previous.protein
             merged.carbs = previous.carbs
+            merged.fiber = previous.fiber
             merged.nutritionKey = previous.nutritionKey
             return merged
         }

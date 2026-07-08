@@ -105,9 +105,22 @@ class NutritionEstimateRequest(BaseModel):
 
 class NutritionResult(NutritionFields):
     name: str
+    net_carbs: str = ""
 
 class NutritionEstimateResponse(BaseModel):
     items: list[NutritionResult]
+
+
+def _compute_net_carbs(carbs: str, fiber: str) -> str:
+    """carbs minus fiber, clamped at 0. Computed here rather than asked of the AI."""
+    def _to_float(value: str) -> float:
+        try:
+            return float(value) if value else 0.0
+        except ValueError:
+            return 0.0
+
+    net = max(_to_float(carbs) - _to_float(fiber), 0.0)
+    return str(int(net)) if net == int(net) else str(net)
 
 
 def _parse_ai_json(message) -> dict | list:
@@ -144,7 +157,7 @@ def estimate_nutrition(payload: NutritionEstimateRequest):
                 "provide estimated nutritional values.\n\n"
                 f"Items:\n{items_text}\n\n"
                 "Respond with ONLY a JSON array in this exact format, no other text:\n"
-                '[{"name":"item name","calories":"123","fat":"10","protein":"20","carbs":"5"}]\n\n'
+                '[{"name":"item name","calories":"123","fat":"10","protein":"20","carbs":"5","fiber":"2"}]\n\n'
                 "Rules:\n"
                 "- All numeric values as strings with no units\n"
                 "- Estimate based on typical nutritional data\n"
@@ -156,9 +169,13 @@ def estimate_nutrition(payload: NutritionEstimateRequest):
 
     parsed = _parse_ai_json(message)
 
-    return NutritionEstimateResponse(
-        items=[NutritionResult(**item) for item in parsed]
-    )
+    results = []
+    for item in parsed:
+        result = NutritionResult(**item)
+        result.net_carbs = _compute_net_carbs(result.carbs, result.fiber)
+        results.append(result)
+
+    return NutritionEstimateResponse(items=results)
 
 
 # ── Barcode lookup (Open Food Facts) ──────────────────────────────────────────
@@ -172,6 +189,7 @@ class BarcodeLookupResponse(BaseModel):
     fat: str = ""
     protein: str = ""
     carbs: str = ""
+    fiber: str = ""
     serving: str = ""
 
 
@@ -227,6 +245,7 @@ def lookup_barcode(code: str):
         fat=_nutriment_value(nutriments, f"fat{suffix}"),
         protein=_nutriment_value(nutriments, f"proteins{suffix}"),
         carbs=_nutriment_value(nutriments, f"carbohydrates{suffix}"),
+        fiber=_nutriment_value(nutriments, f"fiber{suffix}"),
         serving=product.get("serving_size", "") if has_serving else "100 g",
     )
 

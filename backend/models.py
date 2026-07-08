@@ -12,6 +12,7 @@ class NutritionFields(BaseModel):
     fat: str = ""
     protein: str = ""
     carbs: str = ""
+    fiber: str = ""
 
 
 class OptionalNutritionFields(BaseModel):
@@ -19,6 +20,7 @@ class OptionalNutritionFields(BaseModel):
     fat: Optional[str] = None
     protein: Optional[str] = None
     carbs: Optional[str] = None
+    fiber: Optional[str] = None
 
 
 class ComboItem(NutritionFields):

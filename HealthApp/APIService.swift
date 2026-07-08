@@ -6,6 +6,7 @@ struct NutritionResult: Decodable {
     let fat: String
     let protein: String
     let carbs: String
+    let fiber: String
 }
 
 struct NutritionEstimateResponse: Decodable {
@@ -67,6 +68,7 @@ struct BarcodeLookupResult: Decodable {
     let fat: String
     let protein: String
     let carbs: String
+    let fiber: String
     let serving: String
 }
 

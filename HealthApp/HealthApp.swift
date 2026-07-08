@@ -5,13 +5,17 @@ struct HealthApp: App {
     var body: some Scene {
         WindowGroup {
             TabView {
+                CalendarView()
+                    .tabItem {
+                        Label("calendar", systemImage: "calendar")
+                    }
                 ContentView()
                     .tabItem {
                         Label("food", systemImage: "fork.knife")
                     }
-                DiscoverView()
+                SettingsView()
                     .tabItem {
-                        Label("discover", systemImage: "sparkles")
+                        Label("settings", systemImage: "gearshape")
                     }
             }
         }

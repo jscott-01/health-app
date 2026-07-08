@@ -82,17 +82,19 @@ struct DiscoverSaveOptions {
 }
 
 private func totalNutrition(for item: HealthItem) -> Nutrition {
-    let cal  = item.comboItems.compactMap { Double($0.calories) }.reduce(0, +)
-    let fat  = item.comboItems.compactMap { Double($0.fat) }.reduce(0, +)
-    let pro  = item.comboItems.compactMap { Double($0.protein) }.reduce(0, +)
-    let carb = item.comboItems.compactMap { Double($0.carbs) }.reduce(0, +)
+    let cal   = item.comboItems.compactMap { Double($0.calories) }.reduce(0, +)
+    let fat   = item.comboItems.compactMap { Double($0.fat) }.reduce(0, +)
+    let pro   = item.comboItems.compactMap { Double($0.protein) }.reduce(0, +)
+    let carb  = item.comboItems.compactMap { Double($0.carbs) }.reduce(0, +)
+    let fiber = item.comboItems.compactMap { Double($0.fiber) }.reduce(0, +)
     let fmt: (Double) -> String = { $0 > 0 ? String(Int($0.rounded())) : "" }
-    return Nutrition(calories: fmt(cal), fat: fmt(fat), protein: fmt(pro), carbs: fmt(carb))
+    return Nutrition(calories: fmt(cal), fat: fmt(fat), protein: fmt(pro), carbs: fmt(carb), fiber: fmt(fiber))
 }
 
 struct DiscoverView: View {
     private static let mealFilterOptions = ["Breakfast", "Lunch", "Dinner", "Snack"]
 
+    @Environment(\.dismiss) private var dismiss
     @StateObject private var viewModel = DiscoverViewModel()
     @State private var activeTagFilters = Set<String>()
     @State private var hideSaved = false
@@ -232,7 +234,12 @@ struct DiscoverView: View {
             }
             .refreshable { await viewModel.load() }
             .task { await viewModel.load() }
+            .navigationTitle("Add Combos")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cancel") { dismiss() }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(isSelecting ? "Cancel" : "Select") {
                         isSelecting.toggle()
@@ -294,6 +301,9 @@ private struct DiscoverRow: View {
     var isSelecting: Bool = false
     var isSelected: Bool = false
 
+    @AppStorage("netCarbsEnabled") private var netCarbsEnabled = true
+    @AppStorage("displayFiberEnabled") private var displayFiberEnabled = false
+
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
             if isSelecting {
@@ -304,7 +314,7 @@ private struct DiscoverRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(recipe.title)
                     .font(.body)
-                if let summary = totalNutrition(for: recipe).summary() {
+                if let summary = totalNutrition(for: recipe).summary(netCarbsEnabled: netCarbsEnabled, displayFiberEnabled: displayFiberEnabled) {
                     Text(summary)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -346,6 +356,8 @@ private struct DiscoverDetailView: View {
     @State private var selectedTags: Set<String>
     @State private var selectedMeals: Set<String>
     @State private var staple: Bool
+    @AppStorage("netCarbsEnabled") private var netCarbsEnabled = true
+    @AppStorage("displayFiberEnabled") private var displayFiberEnabled = false
 
     init(recipe: HealthItem, isSaved: Bool, onSave: @escaping (DiscoverSaveOptions) async -> Void, onReset: @escaping () -> Void) {
         self.recipe = recipe
@@ -423,7 +435,7 @@ private struct DiscoverDetailView: View {
                     .opacity(isSaved ? 0.5 : 1)
                 }
             }
-            if let summary = totalNutrition(for: recipe).summary() {
+            if let summary = totalNutrition(for: recipe).summary(netCarbsEnabled: netCarbsEnabled, displayFiberEnabled: displayFiberEnabled) {
                 Section("Nutrition") {
                     Text(summary)
                 }

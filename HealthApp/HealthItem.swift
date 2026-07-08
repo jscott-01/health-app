@@ -7,25 +7,27 @@ struct ComboItem: Codable, Hashable {
     var fat: String
     var protein: String
     var carbs: String
+    var fiber: String
 
     /// Snapshot of "name|quantity" from when nutrition was last filled in (AI estimate or
     /// manual entry). Not persisted to the backend — used locally so the Estimate button can
     /// skip items whose name/quantity haven't changed since nutrition was last set.
     var nutritionKey: String = ""
 
-    init(name: String, quantity: String = "", calories: String = "", fat: String = "", protein: String = "", carbs: String = "", nutritionKey: String = "") {
+    init(name: String, quantity: String = "", calories: String = "", fat: String = "", protein: String = "", carbs: String = "", fiber: String = "", nutritionKey: String = "") {
         self.name = name
         self.quantity = quantity
         self.calories = calories
         self.fat = fat
         self.protein = protein
         self.carbs = carbs
+        self.fiber = fiber
         self.nutritionKey = nutritionKey
     }
 
     enum CodingKeys: String, CodingKey {
         case name, quantity, calories, fat, protein
-        case carbs
+        case carbs, fiber
     }
 
     init(from decoder: Decoder) throws {
@@ -36,9 +38,10 @@ struct ComboItem: Codable, Hashable {
         fat = try container.decodeIfPresent(String.self, forKey: .fat) ?? ""
         protein = try container.decodeIfPresent(String.self, forKey: .protein) ?? ""
         carbs = try container.decodeIfPresent(String.self, forKey: .carbs) ?? ""
+        fiber = try container.decodeIfPresent(String.self, forKey: .fiber) ?? ""
         // Nutrition loaded from the backend is already "filled in" — key it to the
         // decoded name/quantity so Estimate treats it as fresh until either changes.
-        let hasNutrition = !(calories.isEmpty && fat.isEmpty && protein.isEmpty && carbs.isEmpty)
+        let hasNutrition = !(calories.isEmpty && fat.isEmpty && protein.isEmpty && carbs.isEmpty && fiber.isEmpty)
         nutritionKey = hasNutrition ? "\(name)|\(quantity)" : ""
     }
 
@@ -50,6 +53,7 @@ struct ComboItem: Codable, Hashable {
         try container.encode(fat, forKey: .fat)
         try container.encode(protein, forKey: .protein)
         try container.encode(carbs, forKey: .carbs)
+        try container.encode(fiber, forKey: .fiber)
     }
 }
 
@@ -78,6 +82,7 @@ struct HealthItem: Identifiable, Codable, Hashable {
     var fat: String
     var protein: String
     var carbs: String
+    var fiber: String
     var comboItems: [ComboItem]
     var instructions: [String]
     var links: [ItemLink]
@@ -89,7 +94,7 @@ struct HealthItem: Identifiable, Codable, Hashable {
         case id, title, category, breakfast, lunch, dinner, snack, staple, calories, fat, protein, instructions, links, tags, source
         case itemDescription = "description"
         case showNutrition = "show_nutrition"
-        case carbs
+        case carbs, fiber
         case comboItems = "combo_items"
         case createdAt = "created_at"
     }
@@ -110,6 +115,7 @@ struct HealthItem: Identifiable, Codable, Hashable {
         fat             = (try? c.decodeIfPresent(String.self,      forKey: .fat))             ?? ""
         protein         = (try? c.decodeIfPresent(String.self,      forKey: .protein))         ?? ""
         carbs           = (try? c.decodeIfPresent(String.self,      forKey: .carbs))        ?? ""
+        fiber           = (try? c.decodeIfPresent(String.self,      forKey: .fiber))        ?? ""
         comboItems      = (try? c.decodeIfPresent([ComboItem].self, forKey: .comboItems))      ?? []
         instructions    = (try? c.decodeIfPresent([String].self,    forKey: .instructions))    ?? []
         links           = (try? c.decodeIfPresent([ItemLink].self,  forKey: .links))           ?? []
@@ -133,6 +139,7 @@ struct NewHealthItem: Codable {
     var fat: String
     var protein: String
     var carbs: String
+    var fiber: String
     var comboItems: [ComboItem]
     var instructions: [String]
     var links: [ItemLink]
@@ -143,7 +150,7 @@ struct NewHealthItem: Codable {
         case title, category, breakfast, lunch, dinner, snack, staple, calories, fat, protein, instructions, links, tags, source
         case itemDescription = "description"
         case showNutrition = "show_nutrition"
-        case carbs
+        case carbs, fiber
         case comboItems = "combo_items"
     }
 }
@@ -165,6 +172,7 @@ extension NewHealthItem {
             fat: item.fat,
             protein: item.protein,
             carbs: item.carbs,
+            fiber: item.fiber,
             comboItems: item.comboItems,
             instructions: item.instructions,
             links: item.links,

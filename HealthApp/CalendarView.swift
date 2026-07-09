@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct CalendarView: View {
+    @EnvironmentObject private var coordinator: MealPlanningCoordinator
     @State private var slotCounts: [Date: Int] = [:]
     @State private var currentWeekStart = CalendarView.startOfWeek(for: Date())
     @State private var showingMonthPicker = false
@@ -9,17 +10,49 @@ struct CalendarView: View {
         slotCounts[Calendar.current.startOfDay(for: date)] ?? 4
     }
 
-    private func addSlot(for date: Date) {
-        let key = Calendar.current.startOfDay(for: date)
-        slotCounts[key, default: 4] += 1
+    private func addSlotForAllDays() {
+        for date in weekDates {
+            let key = Calendar.current.startOfDay(for: date)
+            slotCounts[key, default: 4] += 1
+        }
+    }
+
+    private func removeSlotForAllDays() {
+        guard mealColumnCount > 1 else { return }
+        let removedIndex = mealColumnCount - 1
+        for date in weekDates {
+            let key = Calendar.current.startOfDay(for: date)
+            slotCounts[key, default: 4] -= 1
+            coordinator.selectedSlots.remove(MealSlotKey(date: key, index: removedIndex))
+            coordinator.assignments.removeValue(forKey: MealSlotKey(date: key, index: removedIndex))
+        }
+    }
+
+    private func toggleSlotSelection(for date: Date, index: Int) {
+        coordinator.toggleSlot(MealSlotKey(date: Calendar.current.startOfDay(for: date), index: index))
+    }
+
+    private func isSlotSelected(for date: Date, index: Int) -> Bool {
+        coordinator.selectedSlots.contains(MealSlotKey(date: Calendar.current.startOfDay(for: date), index: index))
+    }
+
+    private func assignedCount(for date: Date, index: Int) -> Int {
+        coordinator.assignments[MealSlotKey(date: Calendar.current.startOfDay(for: date), index: index)]?.count ?? 0
     }
 
     private let dayLabels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-    private let rowHeight: CGFloat = 100
+    private let rowHeight: CGFloat = 76
+    private let headerRowHeight: CGFloat = 32
     private let labelColumnWidth: CGFloat = 56
+    private let slotWidth: CGFloat = 63
+    private let slotSpacing: CGFloat = 7
 
     private var weekDates: [Date] {
         (0..<7).map { Calendar.current.date(byAdding: .day, value: $0, to: currentWeekStart)! }
+    }
+
+    private var mealColumnCount: Int {
+        weekDates.map(slotCount(for:)).max() ?? 4
     }
 
     private static func startOfWeek(for date: Date) -> Date {
@@ -87,50 +120,118 @@ struct CalendarView: View {
             .foregroundStyle(.blue)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.top, 16)
+        .padding(.bottom, 10)
+    }
+
+    private var mealHeaderRow: some View {
+        HStack(spacing: slotSpacing) {
+            ForEach(0..<mealColumnCount, id: \.self) { index in
+                Text("Meal \(index + 1)")
+                    .font(.caption)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.secondary)
+                    .frame(width: slotWidth)
+                    .overlay(alignment: .leading) {
+                        Rectangle()
+                            .fill(Color.gray.opacity(0.25))
+                            .frame(width: 1, height: 16)
+                            .offset(x: -slotSpacing / 2 - 0.5)
+                    }
+            }
+            if !coordinator.isActive {
+                Button {
+                    addSlotForAllDays()
+                } label: {
+                    Image(systemName: "plus.circle.fill")
+                        .foregroundStyle(.blue)
+                }
+                .buttonStyle(.plain)
+                .frame(width: slotWidth, alignment: .leading)
+            } else if mealColumnCount > 1 {
+                Button {
+                    removeSlotForAllDays()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.red)
+                }
+                .buttonStyle(.plain)
+                .frame(width: slotWidth, alignment: .leading)
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: headerRowHeight, alignment: .leading)
     }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 weekNavigationBar
-                Divider()
-                HStack(spacing: 0) {
-                    VStack(spacing: 0) {
-                        ForEach(0..<7, id: \.self) { index in
-                            DayLabel(text: dayLabels[index], date: weekDates[index])
-                                .frame(width: labelColumnWidth, height: rowHeight)
-                            if index < 6 { Divider() }
-                        }
-                    }
-                    .frame(width: labelColumnWidth)
-                    .background(Color(.systemBackground))
-                    .zIndex(1)
-
-                    Divider()
-
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 0) {
+                ScrollView(.vertical, showsIndicators: false) {
+                    HStack(spacing: 0) {
+                        VStack(spacing: 0) {
+                            Color.clear.frame(width: labelColumnWidth, height: headerRowHeight)
                             ForEach(0..<7, id: \.self) { index in
-                                HStack(spacing: 7) {
-                                    ForEach(0..<slotCount(for: weekDates[index]), id: \.self) { slotIndex in
-                                        MealSlotView()
-                                    }
-                                    AddSlotButton {
-                                        addSlot(for: weekDates[index])
-                                    }
-                                }
-                                .padding(.horizontal, 8)
-                                .frame(height: rowHeight)
+                                DayLabel(text: dayLabels[index], date: weekDates[index])
+                                    .frame(width: labelColumnWidth, height: rowHeight)
                                 if index < 6 { Divider() }
                             }
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(width: labelColumnWidth)
+                        .background(Color(.systemBackground))
+                        .zIndex(1)
+
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            VStack(alignment: .leading, spacing: 0) {
+                                mealHeaderRow
+                                ForEach(0..<7, id: \.self) { index in
+                                    HStack(spacing: slotSpacing) {
+                                        ForEach(0..<slotCount(for: weekDates[index]), id: \.self) { slotIndex in
+                                            MealSlotView(
+                                                isSelectable: coordinator.isActive,
+                                                isSelected: isSlotSelected(for: weekDates[index], index: slotIndex),
+                                                assignedCount: assignedCount(for: weekDates[index], index: slotIndex)
+                                            )
+                                            .onTapGesture {
+                                                if coordinator.isActive {
+                                                    toggleSlotSelection(for: weekDates[index], index: slotIndex)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .frame(height: rowHeight)
+                                    if index < 6 { Divider() }
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
                 }
             }
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(coordinator.isActive ? "Cancel" : "Edit") {
+                        withAnimation {
+                            if coordinator.isActive {
+                                coordinator.cancel()
+                            } else {
+                                coordinator.begin()
+                            }
+                        }
+                    }
+                }
+                if coordinator.isActive {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Add Food") {
+                            coordinator.attemptAssign()
+                        }
+                        .disabled(coordinator.selectedSlots.isEmpty)
+                    }
+                }
+            }
             .sheet(isPresented: $showingMonthPicker) {
                 MonthWeekPickerView(initialDate: currentWeekStart) { picked in
                     currentWeekStart = CalendarView.startOfWeek(for: picked)
@@ -170,33 +271,42 @@ private struct DayLabel: View {
 }
 
 private struct MealSlotView: View {
+    var isSelectable: Bool = false
+    var isSelected: Bool = false
+    var assignedCount: Int = 0
+
+    private var isAssigned: Bool { assignedCount > 0 }
+
     var body: some View {
         RoundedRectangle(cornerRadius: 10)
-            .fill(Color(.secondarySystemBackground))
+            .fill(isAssigned ? Color.blue.opacity(0.12) : Color(.secondarySystemBackground))
             .frame(width: 63, height: 59)
             .overlay(
                 Image(systemName: "fork.knife")
                     .font(.system(size: 11))
-                    .foregroundStyle(Color.secondary.opacity(0.4))
+                    .foregroundStyle(isAssigned ? Color.blue.opacity(0.8) : Color.secondary.opacity(0.4))
             )
-    }
-}
-
-private struct AddSlotButton: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(Color.blue.opacity(0.35), style: StrokeStyle(lineWidth: 1.5, dash: [5]))
-                .frame(width: 42, height: 59)
-                .overlay(
-                    Image(systemName: "plus")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.blue.opacity(0.7))
-                )
-        }
-        .buttonStyle(.plain)
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(Color.blue, lineWidth: 2)
+                    .opacity(isSelected ? 1 : 0)
+            )
+            .overlay(alignment: .topTrailing) {
+                if isSelectable {
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 14))
+                        .foregroundStyle(isSelected ? Color.blue : Color.secondary.opacity(0.5))
+                        .background(Circle().fill(Color(.systemBackground)))
+                        .offset(x: 4, y: -4)
+                } else if assignedCount > 1 {
+                    Text("\(assignedCount)")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(4)
+                        .background(Circle().fill(Color.blue))
+                        .offset(x: 4, y: -4)
+                }
+            }
     }
 }
 
@@ -235,4 +345,5 @@ private struct MonthWeekPickerView: View {
 
 #Preview {
     CalendarView()
+        .environmentObject(MealPlanningCoordinator())
 }

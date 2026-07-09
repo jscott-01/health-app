@@ -1,11 +1,12 @@
 import SwiftUI
 
 struct ContentView: View {
+    @EnvironmentObject private var coordinator: MealPlanningCoordinator
     @StateObject private var viewModel = HealthViewModel()
     @State private var showingAdd = false
     @State private var showingDiscover = false
     @State private var selection = Set<Int>()
-    @State private var editMode: EditMode = .inactive
+    @State private var manualEditMode: EditMode = .inactive
     @State private var activeFilters = Set<String>()
     @State private var activeTagFilters = Set<String>()
     @State private var showingTagFilter = false
@@ -14,8 +15,6 @@ struct ContentView: View {
     @State private var isSearching = false
     @State private var isCondensed = true
     @State private var isAlphabetical = false
-    @State private var isRecordingMeal = false
-    @State private var recordingSelection = Set<Int>()
     @State private var showRecordingSelectedOnly = false
     @State private var savedActiveFilters = Set<String>()
     @State private var savedActiveTagFilters = Set<String>()
@@ -23,7 +22,35 @@ struct ContentView: View {
     @FocusState private var searchFocused: Bool
 
     private var isReviewingSelectedOnly: Bool {
-        isRecordingMeal && showRecordingSelectedOnly
+        coordinator.isActive && showRecordingSelectedOnly
+    }
+
+    /// True only while a recording flow is active AND this tab is the one
+    /// on screen. Gating on the active tab (not just `coordinator.isActive`)
+    /// matters for shortcuts like the swipe-to-Calendar action: that flow
+    /// sets `coordinator.isActive` true but immediately switches to
+    /// Calendar, and this tab's List must never enter edit mode for even
+    /// one render in that case, or its native leading delete accessory
+    /// briefly flashes before the tab switch completes.
+    private var isRecordingHere: Bool {
+        coordinator.isActive && coordinator.activeTab == .food
+    }
+
+    /// Recording is driven by the shared coordinator, which may flip to
+    /// active before this view has ever been created (e.g. starting the
+    /// flow from the calendar tab before Food has been visited once), so
+    /// edit mode is derived live rather than mirrored via a one-time
+    /// onChange side effect that could be missed at creation time.
+    private var effectiveEditMode: EditMode {
+        isRecordingHere ? .active : manualEditMode
+    }
+
+    private var editModeBinding: Binding<EditMode> {
+        Binding(get: { effectiveEditMode }, set: { manualEditMode = $0 })
+    }
+
+    private var effectiveIsSearching: Bool {
+        isRecordingHere || isSearching
     }
 
     /// Stashes the current meal/tag/search filters and clears them so every
@@ -49,17 +76,28 @@ struct ContentView: View {
 
     private func enterRecordingMeal(preselecting id: Int? = nil) {
         withAnimation {
-            isRecordingMeal = true
-            editMode = .active
-            recordingSelection = id.map { Set([$0]) } ?? []
+            coordinator.begin()
+            coordinator.selectedFoodIDs = id.map { Set([$0]) } ?? []
             showRecordingSelectedOnly = false
-            isSearching = true
         }
+    }
+
+    /// Shortcut for adding a single item/combo: skips this tab's own
+    /// multi-select recording view entirely and jumps straight to Calendar
+    /// with the swiped item already selected, ready to pick meal slots.
+    /// This tab's List only enters edit mode while `isRecordingHere` is
+    /// true (i.e. once Calendar is no longer the active tab), so it never
+    /// renders an edit-mode frame here regardless of assignment order.
+    private func quickAddToCalendar(preselecting id: Int) {
+        coordinator.begin()
+        coordinator.selectedFoodIDs = [id]
+        showRecordingSelectedOnly = false
+        coordinator.activeTab = .calendar
     }
 
     private var filteredHealths: [HealthItem] {
         if isReviewingSelectedOnly {
-            var results = viewModel.healths.filter { recordingSelection.contains($0.id) }
+            var results = viewModel.healths.filter { coordinator.selectedFoodIDs.contains($0.id) }
             if isAlphabetical {
                 results = results.sorted {
                     $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
@@ -164,7 +202,7 @@ struct ContentView: View {
             .padding(.trailing, 2)
             if isReviewingSelectedOnly {
                 Button {
-                    recordingSelection.removeAll()
+                    coordinator.selectedFoodIDs.removeAll()
                 } label: {
                     Text("Clear")
                         .font(.subheadline)
@@ -189,8 +227,8 @@ struct ContentView: View {
                         else { searchText = ""; searchFocused = false }
                     }
                 } label: {
-                    Image(systemName: isSearching ? "magnifyingglass.circle.fill" : "magnifyingglass")
-                        .foregroundStyle(isSearching ? .blue : .secondary)
+                    Image(systemName: effectiveIsSearching ? "magnifyingglass.circle.fill" : "magnifyingglass")
+                        .foregroundStyle(effectiveIsSearching ? .blue : .secondary)
                         .font(.system(size: 20))
                 }
                 .buttonStyle(.plain)
@@ -244,7 +282,7 @@ struct ContentView: View {
                         VStack(spacing: 0) {
                             filterBar
                             Divider()
-                            if isSearching { searchBar; Divider() }
+                            if effectiveIsSearching { searchBar; Divider() }
                             if !searchText.isEmpty {
                                 ContentUnavailableView.search(text: searchText)
                             } else {
@@ -256,21 +294,26 @@ struct ContentView: View {
                             }
                         }
                     } else {
-                        List(selection: isRecordingMeal ? $recordingSelection : $selection) {
+                        List(selection: isRecordingHere ? $coordinator.selectedFoodIDs : $selection) {
                             ForEach(filteredHealths) { health in
                                 HealthRow(
                                     health: health,
                                     isCondensed: isCondensed,
-                                    isRecording: isRecordingMeal,
+                                    isRecording: isRecordingHere,
                                     isReviewingSelection: isReviewingSelectedOnly,
                                     availableTags: availableTags,
                                     onRename: { values in await viewModel.rename(health, values: values) }
                                 )
-                                .listRowBackground(isReviewingSelectedOnly ? Color(.systemBackground) : nil)
+                                // An explicit listRowBackground makes List use the same
+                                // background for a row regardless of selection state,
+                                // which is what defeats the system's default gray
+                                // selected-row tint (selection is still shown via the
+                                // leading checkmark).
+                                .listRowBackground(Color(.secondarySystemGroupedBackground))
                                 .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                    if !isRecordingMeal {
+                                    if !coordinator.isActive {
                                         Button {
-                                            enterRecordingMeal(preselecting: health.id)
+                                            quickAddToCalendar(preselecting: health.id)
                                         } label: {
                                             Label("Add", systemImage: "fork.knife.circle")
                                         }
@@ -278,52 +321,62 @@ struct ContentView: View {
                                     }
                                 }
                             }
-                            .onDelete(perform: editMode == .inactive ? { offsets in
+                            .onDelete(perform: effectiveEditMode == .inactive ? { offsets in
                                 let ids = Set(offsets.map { filteredHealths[$0].id })
                                 Task { await viewModel.deleteByIDs(ids) }
                             } : nil)
-                            .onMove(perform: (activeFilters.isEmpty && !isAlphabetical && !isRecordingMeal) ? { from, to in
+                            .onMove(perform: (activeFilters.isEmpty && !isAlphabetical && !coordinator.isActive) ? { from, to in
                                 viewModel.move(from: from, to: to)
                             } : nil)
                         }
-                        .environment(\.editMode, $editMode)
+                        .environment(\.editMode, editModeBinding)
                         .safeAreaInset(edge: .top, spacing: 0) {
                             VStack(spacing: 0) {
                                 filterBar
                                 Divider()
-                                if isSearching { searchBar; Divider() }
+                                if effectiveIsSearching { searchBar; Divider() }
                             }
                             .background(Color(.systemBackground))
                         }
                     }
                 }
             }
-            .onChange(of: recordingSelection) { _, new in
+            .onChange(of: coordinator.selectedFoodIDs) { _, new in
                 if new.isEmpty { exitReviewingSelectedOnly() }
+            }
+            .onChange(of: coordinator.isActive) { _, active in
+                guard !active else { return }
+                withAnimation {
+                    exitReviewingSelectedOnly()
+                    isSearching = false
+                    searchText = ""
+                    searchFocused = false
+                    // A manual (non-recording) bulk-edit session left active in this
+                    // tab, e.g. by switching to Calendar mid-session without tapping
+                    // Done, would otherwise leak through once recording ends, since
+                    // effectiveEditMode falls back to manualEditMode while the
+                    // coordinator is inactive.
+                    manualEditMode = .inactive
+                    selection.removeAll()
+                }
             }
             .navigationTitle("")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(isRecordingMeal ? "Cancel" : (editMode == .active ? "Done" : "Edit")) {
+                    Button(coordinator.isActive ? "Cancel" : (effectiveEditMode == .active ? "Done" : "Edit")) {
                         withAnimation {
-                            if isRecordingMeal {
-                                exitReviewingSelectedOnly()
-                                isRecordingMeal = false
-                                editMode = .inactive
-                                recordingSelection.removeAll()
-                                isSearching = false
-                                searchText = ""
-                                searchFocused = false
+                            if coordinator.isActive {
+                                coordinator.cancel()
                             } else {
-                                editMode = editMode == .active ? .inactive : .active
-                                if editMode == .inactive { selection.removeAll() }
+                                manualEditMode = manualEditMode == .active ? .inactive : .active
+                                if manualEditMode == .inactive { selection.removeAll() }
                             }
                         }
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    if editMode == .active {
-                        if isRecordingMeal {
+                    if effectiveEditMode == .active {
+                        if coordinator.isActive {
                             HStack(spacing: 12) {
                                 Button {
                                     // Deliberately not wrapped in withAnimation: newly
@@ -339,13 +392,13 @@ struct ContentView: View {
                                 } label: {
                                     Image(systemName: showRecordingSelectedOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                                 }
-                                .disabled(recordingSelection.isEmpty)
+                                .disabled(coordinator.selectedFoodIDs.isEmpty)
                                 Button {
-                                    // Recording action is handled separately.
+                                    coordinator.attemptAssign()
                                 } label: {
-                                    Text(recordingSelection.isEmpty ? "Add" : "Add (\(recordingSelection.count))")
+                                    Text(coordinator.selectedFoodIDs.isEmpty ? "Add" : "Add (\(coordinator.selectedFoodIDs.count))")
                                 }
-                                .disabled(recordingSelection.isEmpty)
+                                .disabled(coordinator.selectedFoodIDs.isEmpty)
                             }
                         } else {
                             HStack(spacing: 12) {
@@ -359,7 +412,7 @@ struct ContentView: View {
                                     Task {
                                         await viewModel.deleteByIDs(selection)
                                         selection.removeAll()
-                                        editMode = .inactive
+                                        manualEditMode = .inactive
                                     }
                                 } label: {
                                     Text(selection.isEmpty ? "Delete" : "Delete (\(selection.count))")
@@ -414,7 +467,7 @@ struct ContentView: View {
                     Task {
                         await viewModel.addTags(tags, toIDs: selection)
                         selection.removeAll()
-                        editMode = .inactive
+                        manualEditMode = .inactive
                     }
                 }
             }
@@ -1217,4 +1270,5 @@ private struct BulkTagApplyView: View {
 
 #Preview {
     ContentView()
+        .environmentObject(MealPlanningCoordinator())
 }

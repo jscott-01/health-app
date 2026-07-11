@@ -18,7 +18,10 @@ final class MealPlanningCoordinator: ObservableObject {
     @Published var isActive = false
     @Published var selectedSlots: Set<MealSlotKey> = []
     @Published var selectedFoodIDs: Set<Int> = []
-    @Published var assignments: [MealSlotKey: Set<Int>] = [:]
+    /// Quantity (servings for combos, count for items) entered per food while
+    /// recording, keyed by food ID. Missing entries default to 1 in `attemptAssign`.
+    @Published var selectedFoodQuantities: [Int: Double] = [:]
+    @Published var assignments: [MealSlotKey: [Int: Double]] = [:]
 
     func begin() {
         isActive = true
@@ -28,6 +31,7 @@ final class MealPlanningCoordinator: ObservableObject {
         isActive = false
         selectedSlots.removeAll()
         selectedFoodIDs.removeAll()
+        selectedFoodQuantities.removeAll()
     }
 
     func toggleSlot(_ key: MealSlotKey) {
@@ -36,6 +40,16 @@ final class MealPlanningCoordinator: ObservableObject {
         } else {
             selectedSlots.insert(key)
         }
+    }
+
+    /// Removes any assigned foods from the currently selected meal slots and
+    /// deselects them, but leaves the editing session active so more slots
+    /// can be selected (for clearing or assigning) right after.
+    func clearSelectedSlots() {
+        for slot in selectedSlots {
+            assignments.removeValue(forKey: slot)
+        }
+        selectedSlots.removeAll()
     }
 
     /// Called from either the calendar's "Add Food" button or the food tab's
@@ -52,11 +66,15 @@ final class MealPlanningCoordinator: ObservableObject {
             return
         }
         for slot in selectedSlots {
-            assignments[slot, default: []].formUnion(selectedFoodIDs)
+            for id in selectedFoodIDs {
+                let quantity = selectedFoodQuantities[id] ?? 1
+                assignments[slot, default: [:]][id, default: 0] += quantity
+            }
         }
         isActive = false
         selectedSlots.removeAll()
         selectedFoodIDs.removeAll()
+        selectedFoodQuantities.removeAll()
         activeTab = .calendar
     }
 }

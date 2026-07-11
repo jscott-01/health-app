@@ -125,6 +125,22 @@ struct HealthItem: Identifiable, Codable, Hashable {
     }
 }
 
+extension HealthItem {
+    /// Raw macro totals: this item's own fields for "Item" category, or the sum of its
+    /// combo items for "Combo" category (mirrors the combo detail view's calculation).
+    var nutritionTotals: (calories: Double, fat: Double, protein: Double, carbs: Double, fiber: Double) {
+        guard category == "Combo" else {
+            return (Double(calories) ?? 0, Double(fat) ?? 0, Double(protein) ?? 0, Double(carbs) ?? 0, Double(fiber) ?? 0)
+        }
+        let cal   = comboItems.compactMap { Double($0.calories) }.reduce(0, +)
+        let fat   = comboItems.compactMap { Double($0.fat) }.reduce(0, +)
+        let pro   = comboItems.compactMap { Double($0.protein) }.reduce(0, +)
+        let carb  = comboItems.compactMap { Double($0.carbs) }.reduce(0, +)
+        let fiber = comboItems.compactMap { Double($0.fiber) }.reduce(0, +)
+        return (cal, fat, pro, carb, fiber)
+    }
+}
+
 struct NewHealthItem: Codable {
     var title: String
     var category: String

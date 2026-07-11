@@ -2,9 +2,12 @@ import SwiftUI
 
 struct CalendarView: View {
     @EnvironmentObject private var coordinator: MealPlanningCoordinator
+    @EnvironmentObject private var viewModel: HealthViewModel
+    @AppStorage("netCarbsEnabled") private var netCarbsEnabled = true
     @State private var slotCounts: [Date: Int] = [:]
     @State private var currentWeekStart = CalendarView.startOfWeek(for: Date())
     @State private var showingMonthPicker = false
+    @State private var isEditingColumns = false
 
     private func slotCount(for date: Date) -> Int {
         slotCounts[Calendar.current.startOfDay(for: date)] ?? 4
@@ -40,12 +43,50 @@ struct CalendarView: View {
         coordinator.assignments[MealSlotKey(date: Calendar.current.startOfDay(for: date), index: index)]?.count ?? 0
     }
 
+    /// True once at least one selected slot actually has food assigned to it,
+    /// so the Clear button only enables when there's something to clear.
+    private var hasClearableSelection: Bool {
+        coordinator.selectedSlots.contains { !(coordinator.assignments[$0]?.isEmpty ?? true) }
+    }
+
+    private var healthsByID: [Int: HealthItem] {
+        Dictionary(uniqueKeysWithValues: viewModel.healths.map { ($0.id, $0) })
+    }
+
+    /// Sums the nutrition of every food assigned to any meal slot on the given day,
+    /// scaling each by its recorded quantity and applying the same net-carbs
+    /// preference used throughout the rest of the app.
+    private func dayTotals(for date: Date) -> (calories: Int, fat: Int, protein: Int, carbs: Int) {
+        let key = Calendar.current.startOfDay(for: date)
+        var quantities: [Int: Double] = [:]
+        for index in 0..<slotCount(for: date) {
+            for (id, quantity) in coordinator.assignments[MealSlotKey(date: key, index: index)] ?? [:] {
+                quantities[id, default: 0] += quantity
+            }
+        }
+        let byID = healthsByID
+        var calories = 0.0, fat = 0.0, protein = 0.0, carbs = 0.0, fiber = 0.0
+        for (id, quantity) in quantities {
+            guard let totals = byID[id]?.nutritionTotals else { continue }
+            calories += totals.calories * quantity
+            fat += totals.fat * quantity
+            protein += totals.protein * quantity
+            carbs += totals.carbs * quantity
+            fiber += totals.fiber * quantity
+        }
+        let effectiveCarbs = netCarbsEnabled ? max(carbs - fiber, 0) : carbs
+        return (Int(calories.rounded()), Int(fat.rounded()), Int(protein.rounded()), Int(effectiveCarbs.rounded()))
+    }
+
     private let dayLabels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     private let rowHeight: CGFloat = 76
     private let headerRowHeight: CGFloat = 32
-    private let labelColumnWidth: CGFloat = 56
+    private let labelColumnWidth: CGFloat = 38
+    private let labelColumnLeadingPadding: CGFloat = 4
     private let slotWidth: CGFloat = 63
     private let slotSpacing: CGFloat = 7
+    private let summaryColumnWidth: CGFloat = 72
+    private let addRemoveColumnWidth: CGFloat = 30
 
     private var weekDates: [Date] {
         (0..<7).map { Calendar.current.date(byAdding: .day, value: $0, to: currentWeekStart)! }
@@ -126,6 +167,11 @@ struct CalendarView: View {
 
     private var mealHeaderRow: some View {
         HStack(spacing: slotSpacing) {
+            Text("Nutrition")
+                .font(.caption)
+                .fontWeight(.semibold)
+                .foregroundStyle(.secondary)
+                .frame(width: summaryColumnWidth, alignment: .center)
             ForEach(0..<mealColumnCount, id: \.self) { index in
                 Text("Meal \(index + 1)")
                     .font(.caption)
@@ -139,7 +185,7 @@ struct CalendarView: View {
                             .offset(x: -slotSpacing / 2 - 0.5)
                     }
             }
-            if !coordinator.isActive {
+            if !isEditingColumns {
                 Button {
                     addSlotForAllDays()
                 } label: {
@@ -147,7 +193,7 @@ struct CalendarView: View {
                         .foregroundStyle(.blue)
                 }
                 .buttonStyle(.plain)
-                .frame(width: slotWidth, alignment: .leading)
+                .frame(width: addRemoveColumnWidth, alignment: .leading)
             } else if mealColumnCount > 1 {
                 Button {
                     removeSlotForAllDays()
@@ -156,10 +202,11 @@ struct CalendarView: View {
                         .foregroundStyle(.red)
                 }
                 .buttonStyle(.plain)
-                .frame(width: slotWidth, alignment: .leading)
+                .frame(width: addRemoveColumnWidth, alignment: .leading)
             }
         }
-        .padding(.horizontal, 8)
+        .padding(.leading, 4)
+        .padding(.trailing, 8)
         .frame(height: headerRowHeight, alignment: .leading)
     }
 
@@ -177,7 +224,8 @@ struct CalendarView: View {
                                 if index < 6 { Divider() }
                             }
                         }
-                        .frame(width: labelColumnWidth)
+                        .padding(.leading, labelColumnLeadingPadding)
+                        .frame(width: labelColumnWidth + labelColumnLeadingPadding)
                         .background(Color(.systemBackground))
                         .zIndex(1)
 
@@ -186,20 +234,28 @@ struct CalendarView: View {
                                 mealHeaderRow
                                 ForEach(0..<7, id: \.self) { index in
                                     HStack(spacing: slotSpacing) {
+                                        let totals = dayTotals(for: weekDates[index])
+                                        DayTotalsView(
+                                            calories: totals.calories,
+                                            fat: totals.fat,
+                                            protein: totals.protein,
+                                            carbs: totals.carbs,
+                                            netCarbsEnabled: netCarbsEnabled,
+                                            width: summaryColumnWidth
+                                        )
                                         ForEach(0..<slotCount(for: weekDates[index]), id: \.self) { slotIndex in
                                             MealSlotView(
-                                                isSelectable: coordinator.isActive,
+                                                isSelectable: true,
                                                 isSelected: isSlotSelected(for: weekDates[index], index: slotIndex),
                                                 assignedCount: assignedCount(for: weekDates[index], index: slotIndex)
                                             )
                                             .onTapGesture {
-                                                if coordinator.isActive {
-                                                    toggleSlotSelection(for: weekDates[index], index: slotIndex)
-                                                }
+                                                toggleSlotSelection(for: weekDates[index], index: slotIndex)
                                             }
                                         }
                                     }
-                                    .padding(.horizontal, 8)
+                                    .padding(.leading, 0)
+                                    .padding(.trailing, 0)
                                     .frame(height: rowHeight)
                                     if index < 6 { Divider() }
                                 }
@@ -213,19 +269,26 @@ struct CalendarView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(coordinator.isActive ? "Cancel" : "Edit") {
+                    Button(isEditingColumns ? "Done" : "Edit") {
                         withAnimation {
-                            if coordinator.isActive {
-                                coordinator.cancel()
-                            } else {
-                                coordinator.begin()
-                            }
+                            isEditingColumns.toggle()
                         }
                     }
                 }
-                if coordinator.isActive {
+                if isEditingColumns {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Clear") {
+                            withAnimation {
+                                coordinator.clearSelectedSlots()
+                            }
+                        }
+                        .foregroundStyle(hasClearableSelection ? Color.red : Color.red.opacity(0.35))
+                        .disabled(!hasClearableSelection)
+                    }
+                } else {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Add Food") {
+                            coordinator.begin()
                             coordinator.attemptAssign()
                         }
                         .disabled(coordinator.selectedSlots.isEmpty)
@@ -235,6 +298,11 @@ struct CalendarView: View {
             .sheet(isPresented: $showingMonthPicker) {
                 MonthWeekPickerView(initialDate: currentWeekStart) { picked in
                     currentWeekStart = CalendarView.startOfWeek(for: picked)
+                }
+            }
+            .task {
+                if viewModel.healths.isEmpty {
+                    await viewModel.loadHealth()
                 }
             }
         }
@@ -270,6 +338,46 @@ private struct DayLabel: View {
     }
 }
 
+/// Per-day macro summary shown to the left of a day's meal slots, sized to fit
+/// the same vertical space as a single meal slot (MealSlotView's 59pt height).
+private struct DayTotalsView: View {
+    let calories: Int
+    let fat: Int
+    let protein: Int
+    let carbs: Int
+    let netCarbsEnabled: Bool
+    let width: CGFloat
+
+    private var carbLabel: String { netCarbsEnabled ? "Net Carb" : "Carb" }
+
+    private func stat(_ value: Int, _ label: String) -> some View {
+        VStack(spacing: 0) {
+            Text(String(value))
+                .font(.system(size: 10, weight: .semibold))
+            Text(label)
+                .font(.system(size: 8))
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .minimumScaleFactor(0.75)
+        .lineLimit(1)
+    }
+
+    var body: some View {
+        VStack(spacing: 2) {
+            HStack(spacing: 2) {
+                stat(calories, "Cal")
+                stat(fat, "Fat")
+            }
+            HStack(spacing: 2) {
+                stat(protein, "Pro")
+                stat(carbs, carbLabel)
+            }
+        }
+        .frame(width: width, height: 59, alignment: .center)
+    }
+}
+
 private struct MealSlotView: View {
     var isSelectable: Bool = false
     var isSelected: Bool = false
@@ -298,13 +406,15 @@ private struct MealSlotView: View {
                         .foregroundStyle(isSelected ? Color.blue : Color.secondary.opacity(0.5))
                         .background(Circle().fill(Color(.systemBackground)))
                         .offset(x: 4, y: -4)
-                } else if assignedCount > 1 {
+                }
+            }
+            .overlay {
+                if assignedCount > 1 {
                     Text("\(assignedCount)")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(4)
                         .background(Circle().fill(Color.blue))
-                        .offset(x: 4, y: -4)
                 }
             }
     }
@@ -346,4 +456,5 @@ private struct MonthWeekPickerView: View {
 #Preview {
     CalendarView()
         .environmentObject(MealPlanningCoordinator())
+        .environmentObject(HealthViewModel())
 }

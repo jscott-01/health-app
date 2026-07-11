@@ -2,7 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject private var coordinator: MealPlanningCoordinator
-    @StateObject private var viewModel = HealthViewModel()
+    @EnvironmentObject private var viewModel: HealthViewModel
     @State private var showingAdd = false
     @State private var showingDiscover = false
     @State private var selection = Set<Int>()
@@ -19,6 +19,9 @@ struct ContentView: View {
     @State private var savedActiveFilters = Set<String>()
     @State private var savedActiveTagFilters = Set<String>()
     @State private var savedSearchText = ""
+    @State private var preRecordingFilters = Set<String>()
+    @State private var preRecordingTagFilters = Set<String>()
+    @State private var preRecordingSearchText = ""
     @FocusState private var searchFocused: Bool
 
     private var isReviewingSelectedOnly: Bool {
@@ -88,9 +91,17 @@ struct ContentView: View {
     /// This tab's List only enters edit mode while `isRecordingHere` is
     /// true (i.e. once Calendar is no longer the active tab), so it never
     /// renders an edit-mode frame here regardless of assignment order.
-    private func quickAddToCalendar(preselecting id: Int) {
+    /// For combos, seeds the quantity from the saved Servings default rather
+    /// than leaving it at 1, since there's no record-mode row to set it from.
+    private func quickAddToCalendar(preselecting health: HealthItem) {
         coordinator.begin()
-        coordinator.selectedFoodIDs = [id]
+        coordinator.selectedFoodIDs = [health.id]
+        if health.category == "Combo" {
+            let saved = UserDefaults.standard.string(forKey: HealthRow.servingsDefaultsKey(for: health.id)) ?? "1"
+            coordinator.selectedFoodQuantities[health.id] = HealthRow.parseQuantity(saved)
+        } else {
+            coordinator.selectedFoodQuantities.removeValue(forKey: health.id)
+        }
         showRecordingSelectedOnly = false
         coordinator.activeTab = .calendar
     }
@@ -107,12 +118,20 @@ struct ContentView: View {
         }
         var results = viewModel.healths
         if !activeFilters.isEmpty {
-            results = results.filter {
-                (activeFilters.contains("Breakfast") && $0.breakfast) ||
-                (activeFilters.contains("Lunch")     && $0.lunch)     ||
-                (activeFilters.contains("Dinner")    && $0.dinner)    ||
-                (activeFilters.contains("Snack")     && $0.snack)     ||
-                (activeFilters.contains("Staple")    && $0.staple)
+            // Staple narrows the other selected meal-time filters (e.g. Dinner +
+            // Staple = starred dinners) rather than adding its own separate union,
+            // but alone still matches every staple regardless of meal time.
+            let mealFilters = activeFilters.subtracting(["Staple"])
+            let wantsStaple = activeFilters.contains("Staple")
+            results = results.filter { health in
+                let matchesMeal = mealFilters.isEmpty || (
+                    (mealFilters.contains("Breakfast") && health.breakfast) ||
+                    (mealFilters.contains("Lunch")     && health.lunch)     ||
+                    (mealFilters.contains("Dinner")    && health.dinner)    ||
+                    (mealFilters.contains("Snack")     && health.snack)
+                )
+                let matchesStaple = !wantsStaple || health.staple
+                return matchesMeal && matchesStaple
             }
         }
         if !activeTagFilters.isEmpty {
@@ -313,7 +332,7 @@ struct ContentView: View {
                                 .swipeActions(edge: .leading, allowsFullSwipe: true) {
                                     if !coordinator.isActive {
                                         Button {
-                                            quickAddToCalendar(preselecting: health.id)
+                                            quickAddToCalendar(preselecting: health)
                                         } label: {
                                             Label("Add", systemImage: "fork.knife.circle")
                                         }
@@ -345,11 +364,24 @@ struct ContentView: View {
                 if new.isEmpty { exitReviewingSelectedOnly() }
             }
             .onChange(of: coordinator.isActive) { _, active in
-                guard !active else { return }
+                if active {
+                    // Snapshots whatever filtering was in place before recording
+                    // began, regardless of which tab started it, so any filter/tag/
+                    // search changes made while recording get reverted once it ends.
+                    preRecordingFilters = activeFilters
+                    preRecordingTagFilters = activeTagFilters
+                    preRecordingSearchText = searchText
+                    return
+                }
+                exitReviewingSelectedOnly()
+                // Restored without animation: animating the resulting List diff at
+                // the exact instant the tab switches away is what reintroduced a
+                // brief flash of the native delete accessory next to each row.
+                activeFilters = preRecordingFilters
+                activeTagFilters = preRecordingTagFilters
+                searchText = preRecordingSearchText
                 withAnimation {
-                    exitReviewingSelectedOnly()
                     isSearching = false
-                    searchText = ""
                     searchFocused = false
                     // A manual (non-recording) bulk-edit session left active in this
                     // tab, e.g. by switching to Calendar mid-session without tapping
@@ -496,6 +528,7 @@ private struct HealthRow: View {
     let availableTags: [String]
     let onRename: (NewHealthItem) async -> Void
 
+    @EnvironmentObject private var coordinator: MealPlanningCoordinator
     @Environment(\.editMode) private var editMode
     @AppStorage("netCarbsEnabled") private var netCarbsEnabled = true
     @AppStorage("displayFiberEnabled") private var displayFiberEnabled = false
@@ -509,7 +542,19 @@ private struct HealthRow: View {
     @State private var disabledItems = Set<Int>()
     @State private var disabledInstructions = Set<Int>()
 
-    private static func servingsDefaultsKey(for id: Int) -> String { "combo_servings_\(id)" }
+    fileprivate static func servingsDefaultsKey(for id: Int) -> String { "combo_servings_\(id)" }
+
+    /// Parses a record-mode quantity field, accepting plain numbers ("5") or
+    /// simple fractions ("1/2"). Falls back to 1 for empty/invalid input.
+    fileprivate static func parseQuantity(_ text: String) -> Double {
+        let s = text.trimmingCharacters(in: .whitespaces)
+        if let d = Double(s) { return d }
+        let parts = s.split(separator: "/", maxSplits: 1)
+        if parts.count == 2, let num = Double(parts[0]), let den = Double(parts[1]), den != 0 {
+            return num / den
+        }
+        return 1
+    }
 
     init(health: HealthItem, isCondensed: Bool, isRecording: Bool, isReviewingSelection: Bool, availableTags: [String], onRename: @escaping (NewHealthItem) async -> Void) {
         self.health = health
@@ -539,12 +584,48 @@ private struct HealthRow: View {
         .onChange(of: editMode?.wrappedValue) { _, mode in
             if mode == .active { isExpanded = false }
         }
+        // Condense back to collapsed whenever the "filter to selected" toggle
+        // turns on, so switching into that filtered view doesn't carry over
+        // whatever rows the user happened to have expanded beforehand.
+        .onChange(of: isReviewingSelection) { wasReviewing, reviewing in
+            if !wasReviewing && reviewing { isExpanded = false }
+        }
+        // Record-mode quantity is a one-time-use value for the current recording
+        // session: reset it once recording ends, whether by cancelling or finishing
+        // an Add, so the next recording session doesn't show whatever was left
+        // over from before. Items reset to 1; combos reset to their saved
+        // Servings default instead, since that value is meant to be remembered.
+        .onChange(of: isRecording) { wasRecording, recording in
+            if wasRecording && !recording {
+                itemQuantityText = "1"
+                recordServingsText = servingsText
+            }
+        }
         // One-way: editing the expanded detail's Servings value also updates the
         // record-mode quantity, but editing the record-mode quantity directly
         // should not push back into the detail Servings value.
         .onChange(of: servingsText) { _, new in
             recordServingsText = new
             UserDefaults.standard.set(new, forKey: Self.servingsDefaultsKey(for: health.id))
+        }
+        // Keeps the coordinator's per-food quantity in sync with whichever
+        // record-mode field applies (servings for combos, count for items),
+        // so `attemptAssign` scales this food's nutrition contribution by it.
+        .onChange(of: recordServingsText) { _, new in
+            guard isRecording else { return }
+            coordinator.selectedFoodQuantities[health.id] = Self.parseQuantity(new)
+        }
+        .onChange(of: itemQuantityText) { _, new in
+            guard isRecording else { return }
+            coordinator.selectedFoodQuantities[health.id] = Self.parseQuantity(new)
+        }
+        // Also captures the quantity the moment this row is selected, since a
+        // combo's field may already show its saved servings (e.g. "1/8") without
+        // the user ever editing it, so the above text-change handlers wouldn't fire.
+        .onChange(of: coordinator.selectedFoodIDs) { _, ids in
+            guard isRecording, ids.contains(health.id) else { return }
+            let text = health.category == "Combo" ? recordServingsText : itemQuantityText
+            coordinator.selectedFoodQuantities[health.id] = Self.parseQuantity(text)
         }
         .sheet(isPresented: $showingEdit) {
             EditHealthView(item: health, availableTags: availableTags, onSave: onRename)
@@ -1271,4 +1352,5 @@ private struct BulkTagApplyView: View {
 #Preview {
     ContentView()
         .environmentObject(MealPlanningCoordinator())
+        .environmentObject(HealthViewModel())
 }

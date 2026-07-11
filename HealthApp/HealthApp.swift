@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct HealthApp: App {
     @StateObject private var mealPlanning = MealPlanningCoordinator()
+    @StateObject private var healthViewModel = HealthViewModel()
 
     var body: some Scene {
         WindowGroup {
@@ -24,6 +25,7 @@ struct HealthApp: App {
                     .tag(AppTab.settings)
             }
             .environmentObject(mealPlanning)
+            .environmentObject(healthViewModel)
         }
     }
 }

@@ -8,6 +8,24 @@ struct CalendarView: View {
     @State private var currentWeekStart = CalendarView.startOfWeek(for: Date())
     @State private var showingMonthPicker = false
     @State private var isEditingColumns = false
+    @State private var editHour = 12
+    @State private var editIsPM = false
+    @State private var editMinuteIsHalfPast = false
+
+    private var editTime: Date {
+        let calendar = Calendar.current
+        var components = calendar.dateComponents([.year, .month, .day], from: Date())
+        components.hour = (editHour % 12) + (editIsPM ? 12 : 0)
+        components.minute = editMinuteIsHalfPast ? 30 : 0
+        return calendar.date(from: components) ?? Date()
+    }
+
+    private func resetEditTimeToNow() {
+        let hour24 = Calendar.current.component(.hour, from: Date())
+        editIsPM = hour24 >= 12
+        let hour12 = hour24 % 12
+        editHour = hour12 == 0 ? 12 : hour12
+    }
 
     private func slotCount(for date: Date) -> Int {
         slotCounts[Calendar.current.startOfDay(for: date)] ?? 4
@@ -43,10 +61,16 @@ struct CalendarView: View {
         coordinator.assignments[MealSlotKey(date: Calendar.current.startOfDay(for: date), index: index)]?.count ?? 0
     }
 
-    /// True once at least one selected slot actually has food assigned to it,
+    private func assignedTime(for date: Date, index: Int) -> Date? {
+        coordinator.slotTimes[MealSlotKey(date: Calendar.current.startOfDay(for: date), index: index)]
+    }
+
+    /// True once at least one selected slot actually has food or a time assigned to it,
     /// so the Clear button only enables when there's something to clear.
     private var hasClearableSelection: Bool {
-        coordinator.selectedSlots.contains { !(coordinator.assignments[$0]?.isEmpty ?? true) }
+        coordinator.selectedSlots.contains {
+            !(coordinator.assignments[$0]?.isEmpty ?? true) || coordinator.slotTimes[$0] != nil
+        }
     }
 
     private var healthsByID: [Int: HealthItem] {
@@ -210,6 +234,44 @@ struct CalendarView: View {
         .frame(height: headerRowHeight, alignment: .leading)
     }
 
+    private var editTimeBar: some View {
+        HStack(spacing: 12) {
+            Picker("Hour", selection: $editHour) {
+                ForEach(1...12, id: \.self) { hour in
+                    Text("\(hour)").tag(hour)
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+
+            Picker("Minute", selection: $editMinuteIsHalfPast) {
+                Text(":00").tag(false)
+                Text(":30").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 100)
+
+            Picker("AM/PM", selection: $editIsPM) {
+                Text("AM").tag(false)
+                Text("PM").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 90)
+
+            Spacer()
+            Button("Add") {
+                withAnimation {
+                    coordinator.assignTime(editTime, to: coordinator.selectedSlots)
+                }
+            }
+            .fontWeight(.semibold)
+            .disabled(coordinator.selectedSlots.isEmpty)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.bar)
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
@@ -247,7 +309,8 @@ struct CalendarView: View {
                                             MealSlotView(
                                                 isSelectable: true,
                                                 isSelected: isSlotSelected(for: weekDates[index], index: slotIndex),
-                                                assignedCount: assignedCount(for: weekDates[index], index: slotIndex)
+                                                assignedCount: assignedCount(for: weekDates[index], index: slotIndex),
+                                                assignedTime: assignedTime(for: weekDates[index], index: slotIndex)
                                             )
                                             .onTapGesture {
                                                 toggleSlotSelection(for: weekDates[index], index: slotIndex)
@@ -264,14 +327,21 @@ struct CalendarView: View {
                         }
                     }
                 }
+                if isEditingColumns {
+                    editTimeBar
+                }
             }
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button(isEditingColumns ? "Done" : "Edit") {
+                        let turningOn = !isEditingColumns
                         withAnimation {
                             isEditingColumns.toggle()
+                        }
+                        if turningOn {
+                            resetEditTimeToNow()
                         }
                     }
                 }
@@ -303,6 +373,11 @@ struct CalendarView: View {
             .task {
                 if viewModel.healths.isEmpty {
                     await viewModel.loadHealth()
+                }
+            }
+            .onChange(of: currentWeekStart) { _, _ in
+                if !coordinator.selectedSlots.isEmpty {
+                    coordinator.selectedSlots.removeAll()
                 }
             }
         }
@@ -382,17 +457,30 @@ private struct MealSlotView: View {
     var isSelectable: Bool = false
     var isSelected: Bool = false
     var assignedCount: Int = 0
+    var assignedTime: Date? = nil
 
     private var isAssigned: Bool { assignedCount > 0 }
+
+    private static let timeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "h:mm a"
+        return formatter
+    }()
 
     var body: some View {
         RoundedRectangle(cornerRadius: 10)
             .fill(isAssigned ? Color.blue.opacity(0.12) : Color(.secondarySystemBackground))
             .frame(width: 63, height: 59)
             .overlay(
-                Image(systemName: "fork.knife")
-                    .font(.system(size: 11))
-                    .foregroundStyle(isAssigned ? Color.blue.opacity(0.8) : Color.secondary.opacity(0.4))
+                Group {
+                    if let assignedTime {
+                        Text(Self.timeFormatter.string(from: assignedTime))
+                            .font(.system(size: 11, weight: .semibold))
+                            .minimumScaleFactor(0.7)
+                            .lineLimit(1)
+                    }
+                }
+                .foregroundStyle(isAssigned ? Color.blue.opacity(0.8) : Color.secondary.opacity(0.4))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 10)
@@ -408,13 +496,14 @@ private struct MealSlotView: View {
                         .offset(x: 4, y: -4)
                 }
             }
-            .overlay {
+            .overlay(alignment: .bottomTrailing) {
                 if assignedCount > 1 {
                     Text("\(assignedCount)")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(4)
                         .background(Circle().fill(Color.blue))
+                        .offset(x: 4, y: 4)
                 }
             }
     }

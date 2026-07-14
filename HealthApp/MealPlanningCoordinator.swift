@@ -22,6 +22,7 @@ final class MealPlanningCoordinator: ObservableObject {
     /// recording, keyed by food ID. Missing entries default to 1 in `attemptAssign`.
     @Published var selectedFoodQuantities: [Int: Double] = [:]
     @Published var assignments: [MealSlotKey: [Int: Double]] = [:]
+    @Published var slotTimes: [MealSlotKey: Date] = [:]
 
     func begin() {
         isActive = true
@@ -42,12 +43,22 @@ final class MealPlanningCoordinator: ObservableObject {
         }
     }
 
+    /// Sets the given time on every selected slot, then deselects them,
+    /// mirroring the deselect-after-assign behavior of `attemptAssign`.
+    func assignTime(_ time: Date, to slots: Set<MealSlotKey>) {
+        for slot in slots {
+            slotTimes[slot] = time
+        }
+        selectedSlots.removeAll()
+    }
+
     /// Removes any assigned foods from the currently selected meal slots and
     /// deselects them, but leaves the editing session active so more slots
     /// can be selected (for clearing or assigning) right after.
     func clearSelectedSlots() {
         for slot in selectedSlots {
             assignments.removeValue(forKey: slot)
+            slotTimes.removeValue(forKey: slot)
         }
         selectedSlots.removeAll()
     }

@@ -4,7 +4,6 @@ struct CalendarView: View {
     @EnvironmentObject private var coordinator: MealPlanningCoordinator
     @EnvironmentObject private var viewModel: HealthViewModel
     @AppStorage("netCarbsEnabled") private var netCarbsEnabled = true
-    @State private var slotCounts: [Date: Int] = [:]
     @State private var currentWeekStart = CalendarView.startOfWeek(for: Date())
     @State private var showingMonthPicker = false
     @State private var isEditingColumns = false
@@ -28,22 +27,24 @@ struct CalendarView: View {
     }
 
     private func slotCount(for date: Date) -> Int {
-        slotCounts[Calendar.current.startOfDay(for: date)] ?? 4
+        coordinator.slotCounts[Calendar.current.startOfDay(for: date)] ?? 4
     }
 
     private func addSlotForAllDays() {
+        coordinator.snapshotCalendarState()
         for date in weekDates {
             let key = Calendar.current.startOfDay(for: date)
-            slotCounts[key, default: 4] += 1
+            coordinator.slotCounts[key, default: 4] += 1
         }
     }
 
     private func removeSlotForAllDays() {
         guard mealColumnCount > 1 else { return }
+        coordinator.snapshotCalendarState()
         let removedIndex = mealColumnCount - 1
         for date in weekDates {
             let key = Calendar.current.startOfDay(for: date)
-            slotCounts[key, default: 4] -= 1
+            coordinator.slotCounts[key, default: 4] -= 1
             coordinator.selectedSlots.remove(MealSlotKey(date: key, index: removedIndex))
             coordinator.assignments.removeValue(forKey: MealSlotKey(date: key, index: removedIndex))
         }
@@ -53,8 +54,91 @@ struct CalendarView: View {
         coordinator.toggleSlot(MealSlotKey(date: Calendar.current.startOfDay(for: date), index: index))
     }
 
+    /// Slots can be checkbox-selected while editing, or while a recording flow
+    /// started from the Food tab is waiting for meal slots to be picked. The
+    /// default view is read-only.
+    private var isSelectionEnabled: Bool {
+        isEditingColumns || coordinator.isActive
+    }
+
+    // MARK: Bulk selection (edit mode only)
+
+    /// Every slot key in a meal column, skipping days whose slot count doesn't
+    /// reach that column.
+    private func columnSlotKeys(_ index: Int) -> [MealSlotKey] {
+        weekDates.compactMap { date in
+            index < slotCount(for: date)
+                ? MealSlotKey(date: Calendar.current.startOfDay(for: date), index: index)
+                : nil
+        }
+    }
+
+    private func daySlotKeys(_ date: Date) -> [MealSlotKey] {
+        let key = Calendar.current.startOfDay(for: date)
+        return (0..<slotCount(for: date)).map { MealSlotKey(date: key, index: $0) }
+    }
+
+    private var allSlotKeys: [MealSlotKey] {
+        weekDates.flatMap(daySlotKeys)
+    }
+
+    private func selectionState(for keys: [MealSlotKey]) -> GroupSelectionState {
+        let selectedCount = keys.filter(coordinator.selectedSlots.contains).count
+        if selectedCount == 0 { return .empty }
+        return selectedCount == keys.count ? .full : .partial
+    }
+
+    // MARK: Copy / paste (edit mode only)
+
+    /// Applies the clipboard to the current selection, then deselects (the
+    /// same settle-after-acting behavior as time assignment and Clear).
+    /// A single copied cell fills every selected slot; a multi-cell pattern is
+    /// anchored at the selection's top-left cell, keeping its relative layout.
+    /// Pattern cells that would land outside the visible week or beyond a
+    /// day's slot count are skipped rather than growing the grid.
+    private func pasteClipboard() {
+        let clipboard = coordinator.slotClipboard
+        guard !clipboard.isEmpty, !coordinator.selectedSlots.isEmpty else { return }
+        coordinator.snapshotCalendarState()
+        if clipboard.count == 1, let cell = clipboard.first {
+            for key in coordinator.selectedSlots {
+                apply(cell, to: key)
+            }
+        } else {
+            let calendar = Calendar.current
+            let anchor = coordinator.selectedSlots.min { ($0.date, $0.index) < ($1.date, $1.index) }!
+            for cell in clipboard {
+                guard let date = calendar.date(byAdding: .day, value: cell.dayOffset, to: anchor.date) else { continue }
+                let index = anchor.index + cell.indexOffset
+                guard weekDates.contains(where: { calendar.isDate($0, inSameDayAs: date) }),
+                      index >= 0, index < slotCount(for: date) else { continue }
+                apply(cell, to: MealSlotKey(date: calendar.startOfDay(for: date), index: index))
+            }
+        }
+        coordinator.selectedSlots.removeAll()
+        coordinator.copiedSlots.removeAll()
+    }
+
+    /// Paste replaces the target slot outright: an empty copied cell clears it.
+    private func apply(_ cell: SlotClipboardCell, to key: MealSlotKey) {
+        if cell.foods.isEmpty {
+            coordinator.assignments.removeValue(forKey: key)
+        } else {
+            coordinator.assignments[key] = cell.foods
+        }
+        if let time = cell.time {
+            coordinator.slotTimes[key] = time
+        } else {
+            coordinator.slotTimes.removeValue(forKey: key)
+        }
+    }
+
     private func isSlotSelected(for date: Date, index: Int) -> Bool {
         coordinator.selectedSlots.contains(MealSlotKey(date: Calendar.current.startOfDay(for: date), index: index))
+    }
+
+    private func isSlotCopied(for date: Date, index: Int) -> Bool {
+        coordinator.copiedSlots.contains(MealSlotKey(date: Calendar.current.startOfDay(for: date), index: index))
     }
 
     private func assignedCount(for date: Date, index: Int) -> Int {
@@ -157,10 +241,61 @@ struct CalendarView: View {
         }
     }
 
+    /// Copy / paste / Clear, shown beside the month label while editing.
+    private var editClipboardControls: some View {
+        HStack(spacing: 16) {
+            Button {
+                withAnimation {
+                    coordinator.copySelectedSlots()
+                }
+            } label: {
+                Image(systemName: "doc.on.doc")
+                    .font(.system(size: 16))
+            }
+            .disabled(coordinator.selectedSlots.isEmpty)
+            Button {
+                withAnimation {
+                    pasteClipboard()
+                }
+            } label: {
+                Image(systemName: "doc.on.clipboard")
+                    .font(.system(size: 16))
+                    // Copied-cell count, styled like the slots' assigned-count
+                    // badge, so it's visible that the clipboard is loaded even
+                    // while paste waits on a target selection.
+                    .overlay(alignment: .topTrailing) {
+                        if !coordinator.slotClipboard.isEmpty {
+                            Text("\(coordinator.slotClipboard.count)")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .padding(3)
+                                .background(Circle().fill(Color.blue))
+                                .offset(x: 8, y: -8)
+                                .transition(.opacity)
+                        }
+                    }
+            }
+            .disabled(coordinator.slotClipboard.isEmpty || coordinator.selectedSlots.isEmpty)
+            Button("Clear") {
+                withAnimation {
+                    coordinator.clearSelectedSlots()
+                }
+            }
+            .foregroundStyle(hasClearableSelection ? Color.red : Color.red.opacity(0.35))
+            .disabled(!hasClearableSelection)
+        }
+        .foregroundStyle(.blue)
+    }
+
     private var weekNavigationBar: some View {
         HStack {
             Text(monthLabel)
                 .font(.headline)
+            if isEditingColumns {
+                editClipboardControls
+                    .padding(.leading, 14)
+                    .transition(.opacity)
+            }
             Spacer()
             HStack(spacing: 22) {
                 Button {
@@ -197,17 +332,29 @@ struct CalendarView: View {
                 .foregroundStyle(.secondary)
                 .frame(width: summaryColumnWidth, alignment: .center)
             ForEach(0..<mealColumnCount, id: \.self) { index in
-                Text("Meal \(index + 1)")
-                    .font(.caption)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(.secondary)
-                    .frame(width: slotWidth)
-                    .overlay(alignment: .leading) {
-                        Rectangle()
-                            .fill(Color.gray.opacity(0.25))
-                            .frame(width: 1, height: 16)
-                            .offset(x: -slotSpacing / 2 - 0.5)
+                HStack(spacing: 3) {
+                    Text("Meal \(index + 1)")
+                        .font(.caption)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(isEditingColumns ? Color.blue : Color.secondary)
+                    if isEditingColumns {
+                        GroupSelectIndicator(state: selectionState(for: columnSlotKeys(index)))
+                            .transition(.opacity)
                     }
+                }
+                .frame(width: slotWidth)
+                .overlay(alignment: .leading) {
+                    Rectangle()
+                        .fill(Color.gray.opacity(0.25))
+                        .frame(width: 1, height: 16)
+                        .offset(x: -slotSpacing / 2 - 0.5)
+                }
+                .frame(height: headerRowHeight)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard isEditingColumns else { return }
+                    coordinator.toggleGroup(columnSlotKeys(index))
+                }
             }
             if !isEditingColumns {
                 Button {
@@ -279,10 +426,38 @@ struct CalendarView: View {
                 ScrollView(.vertical, showsIndicators: false) {
                     HStack(spacing: 0) {
                         VStack(spacing: 0) {
-                            Color.clear.frame(width: labelColumnWidth, height: headerRowHeight)
+                            // Corner above the day labels: selects/deselects the
+                            // whole week's slots while editing.
+                            Group {
+                                if isEditingColumns {
+                                    GroupSelectIndicator(state: selectionState(for: allSlotKeys), size: 16)
+                                        .transition(.opacity)
+                                } else {
+                                    Color.clear
+                                }
+                            }
+                            .frame(width: labelColumnWidth, height: headerRowHeight)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                guard isEditingColumns else { return }
+                                coordinator.toggleGroup(allSlotKeys)
+                            }
                             ForEach(0..<7, id: \.self) { index in
-                                DayLabel(text: dayLabels[index], date: weekDates[index])
-                                    .frame(width: labelColumnWidth, height: rowHeight)
+                                DayLabel(
+                                    text: dayLabels[index],
+                                    date: weekDates[index],
+                                    selectionState: isEditingColumns
+                                        ? selectionState(for: daySlotKeys(weekDates[index]))
+                                        : nil
+                                )
+                                .frame(width: labelColumnWidth, height: rowHeight)
+                                .contentShape(Rectangle())
+                                .onTapGesture {
+                                    // Tap is reserved for a future day view
+                                    // outside of edit mode.
+                                    guard isEditingColumns else { return }
+                                    coordinator.toggleGroup(daySlotKeys(weekDates[index]))
+                                }
                                 if index < 6 { Divider() }
                             }
                         }
@@ -305,14 +480,21 @@ struct CalendarView: View {
                                             netCarbsEnabled: netCarbsEnabled,
                                             width: summaryColumnWidth
                                         )
+                                        .contentShape(Rectangle())
+                                        .onTapGesture {
+                                            guard isEditingColumns else { return }
+                                            coordinator.toggleGroup(daySlotKeys(weekDates[index]))
+                                        }
                                         ForEach(0..<slotCount(for: weekDates[index]), id: \.self) { slotIndex in
                                             MealSlotView(
-                                                isSelectable: true,
+                                                isSelectable: isSelectionEnabled,
                                                 isSelected: isSlotSelected(for: weekDates[index], index: slotIndex),
+                                                isCopied: isSlotCopied(for: weekDates[index], index: slotIndex),
                                                 assignedCount: assignedCount(for: weekDates[index], index: slotIndex),
                                                 assignedTime: assignedTime(for: weekDates[index], index: slotIndex)
                                             )
                                             .onTapGesture {
+                                                guard isSelectionEnabled else { return }
                                                 toggleSlotSelection(for: weekDates[index], index: slotIndex)
                                             }
                                         }
@@ -339,29 +521,52 @@ struct CalendarView: View {
                         let turningOn = !isEditingColumns
                         withAnimation {
                             isEditingColumns.toggle()
+                            // A selection made in one mode shouldn't carry into
+                            // the other: the two modes use it for different
+                            // actions (assign food vs. clear/set time).
+                            if !coordinator.selectedSlots.isEmpty {
+                                coordinator.selectedSlots.removeAll()
+                            }
                         }
                         if turningOn {
                             resetEditTimeToNow()
                         }
                     }
                 }
-                if isEditingColumns {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Clear") {
-                            withAnimation {
-                                coordinator.clearSelectedSlots()
+                ToolbarItem(placement: .topBarTrailing) {
+                    HStack(spacing: 16) {
+                        if isEditingColumns {
+                            Button {
+                                withAnimation { coordinator.undoCalendar() }
+                            } label: {
+                                Image(systemName: "arrow.uturn.backward")
+                                    .font(.system(size: 16, weight: .semibold))
                             }
+                            // Neutral tint sets undo/redo apart from the blue
+                            // action buttons; explicit dimming because a toolbar
+                            // button's automatic disabled state is masked by the
+                            // fixed foregroundStyle.
+                            .foregroundStyle(coordinator.canUndoCalendar ? Color.primary : Color.primary.opacity(0.3))
+                            .disabled(!coordinator.canUndoCalendar)
+                            Button {
+                                withAnimation { coordinator.redoCalendar() }
+                            } label: {
+                                Image(systemName: "arrow.uturn.forward")
+                                    .font(.system(size: 16, weight: .semibold))
+                            }
+                            .foregroundStyle(coordinator.canRedoCalendar ? Color.primary : Color.primary.opacity(0.3))
+                            .disabled(!coordinator.canRedoCalendar)
                         }
-                        .foregroundStyle(hasClearableSelection ? Color.red : Color.red.opacity(0.35))
-                        .disabled(!hasClearableSelection)
-                    }
-                } else {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Add Food") {
-                            coordinator.begin()
-                            coordinator.attemptAssign()
+                        // Shown while editing, or to complete a recording flow
+                        // that started from the Food tab and routed here for
+                        // slot picking.
+                        if isSelectionEnabled {
+                            Button("Add Food") {
+                                coordinator.begin()
+                                coordinator.attemptAssign()
+                            }
+                            .disabled(coordinator.selectedSlots.isEmpty)
                         }
-                        .disabled(coordinator.selectedSlots.isEmpty)
                     }
                 }
             }
@@ -387,6 +592,9 @@ struct CalendarView: View {
 private struct DayLabel: View {
     let text: String
     let date: Date
+    /// Non-nil while editing: shows the row's group-selection circle beneath
+    /// the day number.
+    var selectionState: GroupSelectionState? = nil
 
     private var isToday: Bool { Calendar.current.isDateInToday(date) }
 
@@ -409,7 +617,38 @@ private struct DayLabel: View {
                 .frame(width: 26, height: 26)
                 .background(isToday ? Color.blue : Color.clear)
                 .clipShape(Circle())
+            if let selectionState {
+                GroupSelectIndicator(state: selectionState)
+                    .transition(.opacity)
+            }
         }
+    }
+}
+
+/// The tri-state group-selection state for a column, row, or the whole week.
+private enum GroupSelectionState {
+    case empty, partial, full
+}
+
+/// Mirrors the slots' own circle/checkmark selection language at the group
+/// level: tapping the adjacent label toggles the whole column/row/week.
+private struct GroupSelectIndicator: View {
+    let state: GroupSelectionState
+    var size: CGFloat = 12
+
+    private var symbol: String {
+        switch state {
+        case .empty: "circle"
+        case .partial: "minus.circle.fill"
+        case .full: "checkmark.circle.fill"
+        }
+    }
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: size))
+            .foregroundStyle(state == .empty ? Color.secondary.opacity(0.5) : Color.blue)
+            .contentTransition(.symbolEffect(.replace))
     }
 }
 
@@ -456,6 +695,7 @@ private struct DayTotalsView: View {
 private struct MealSlotView: View {
     var isSelectable: Bool = false
     var isSelected: Bool = false
+    var isCopied: Bool = false
     var assignedCount: Int = 0
     var assignedTime: Date? = nil
 
@@ -481,6 +721,14 @@ private struct MealSlotView: View {
                     }
                 }
                 .foregroundStyle(isAssigned ? Color.blue.opacity(0.8) : Color.secondary.opacity(0.4))
+            )
+            .overlay(
+                // Dashed "copied, awaiting paste" marker; the solid selection
+                // border takes over when the slot is also selected.
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                    .foregroundStyle(Color.blue.opacity(0.6))
+                    .opacity(isCopied && !isSelected ? 1 : 0)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 10)

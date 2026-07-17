@@ -5,6 +5,23 @@ struct MealSlotKey: Hashable {
     let index: Int
 }
 
+/// One copied meal slot's contents, positioned relative to the top-left
+/// (earliest day, lowest index) cell of the copied selection.
+struct SlotClipboardCell {
+    let dayOffset: Int
+    let indexOffset: Int
+    let foods: [Int: Double]
+    let time: Date?
+}
+
+/// Everything the calendar's undo/redo restores. Selection and clipboard are
+/// deliberately excluded — they're workflow state, not content.
+struct CalendarSnapshot {
+    let assignments: [MealSlotKey: [Int: Double]]
+    let slotTimes: [MealSlotKey: Date]
+    let slotCounts: [Date: Int]
+}
+
 enum AppTab: Hashable {
     case calendar, food, settings
 }
@@ -23,6 +40,53 @@ final class MealPlanningCoordinator: ObservableObject {
     @Published var selectedFoodQuantities: [Int: Double] = [:]
     @Published var assignments: [MealSlotKey: [Int: Double]] = [:]
     @Published var slotTimes: [MealSlotKey: Date] = [:]
+    /// Copied slot contents awaiting paste. Kept across week navigation (and
+    /// edit-mode exits) so a pattern can be pasted into a different week.
+    @Published var slotClipboard: [SlotClipboardCell] = []
+    /// The source slots of the current clipboard, marked in the grid with a
+    /// dashed border until the first paste lands (or a new copy replaces them).
+    @Published var copiedSlots: Set<MealSlotKey> = []
+    /// Meal slots per day (keyed by start-of-day), defaulting to 4. Owned here
+    /// rather than by CalendarView so undo snapshots capture column changes.
+    @Published var slotCounts: [Date: Int] = [:]
+
+    @Published private(set) var calendarUndoStack: [CalendarSnapshot] = []
+    @Published private(set) var calendarRedoStack: [CalendarSnapshot] = []
+
+    var canUndoCalendar: Bool { !calendarUndoStack.isEmpty }
+    var canRedoCalendar: Bool { !calendarRedoStack.isEmpty }
+
+    private var currentCalendarSnapshot: CalendarSnapshot {
+        CalendarSnapshot(assignments: assignments, slotTimes: slotTimes, slotCounts: slotCounts)
+    }
+
+    /// Call immediately before any undoable calendar mutation (assigning food
+    /// or times, clearing, pasting, adding/removing slot columns).
+    func snapshotCalendarState() {
+        calendarUndoStack.append(currentCalendarSnapshot)
+        calendarRedoStack.removeAll()
+    }
+
+    func undoCalendar() {
+        guard let snapshot = calendarUndoStack.popLast() else { return }
+        calendarRedoStack.append(currentCalendarSnapshot)
+        restoreCalendar(snapshot)
+    }
+
+    func redoCalendar() {
+        guard let snapshot = calendarRedoStack.popLast() else { return }
+        calendarUndoStack.append(currentCalendarSnapshot)
+        restoreCalendar(snapshot)
+    }
+
+    /// Selection is cleared on restore: the restored grid may not contain the
+    /// selected slots (e.g. undoing a column add).
+    private func restoreCalendar(_ snapshot: CalendarSnapshot) {
+        assignments = snapshot.assignments
+        slotTimes = snapshot.slotTimes
+        slotCounts = snapshot.slotCounts
+        selectedSlots.removeAll()
+    }
 
     func begin() {
         isActive = true
@@ -43,12 +107,44 @@ final class MealPlanningCoordinator: ObservableObject {
         }
     }
 
+    /// Bulk toggle for a whole column/row/grid of slots: selects every key in
+    /// the group unless all of them are already selected, in which case the
+    /// group is deselected.
+    func toggleGroup(_ keys: [MealSlotKey]) {
+        let keySet = Set(keys)
+        if keySet.isSubset(of: selectedSlots) {
+            selectedSlots.subtract(keySet)
+        } else {
+            selectedSlots.formUnion(keySet)
+        }
+    }
+
     /// Sets the given time on every selected slot, then deselects them,
     /// mirroring the deselect-after-assign behavior of `attemptAssign`.
     func assignTime(_ time: Date, to slots: Set<MealSlotKey>) {
+        guard !slots.isEmpty else { return }
+        snapshotCalendarState()
         for slot in slots {
             slotTimes[slot] = time
         }
+        selectedSlots.removeAll()
+    }
+
+    /// Snapshots the selected slots' contents (foods and time), positioned
+    /// relative to the selection's top-left cell, then deselects so the paste
+    /// targets can be picked next. Empty selected slots are copied too — a
+    /// pasted pattern reproduces its gaps.
+    func copySelectedSlots() {
+        guard let anchor = selectedSlots.min(by: { ($0.date, $0.index) < ($1.date, $1.index) }) else { return }
+        slotClipboard = selectedSlots.map { key in
+            SlotClipboardCell(
+                dayOffset: Calendar.current.dateComponents([.day], from: anchor.date, to: key.date).day ?? 0,
+                indexOffset: key.index - anchor.index,
+                foods: assignments[key] ?? [:],
+                time: slotTimes[key]
+            )
+        }
+        copiedSlots = selectedSlots
         selectedSlots.removeAll()
     }
 
@@ -56,6 +152,8 @@ final class MealPlanningCoordinator: ObservableObject {
     /// deselects them, but leaves the editing session active so more slots
     /// can be selected (for clearing or assigning) right after.
     func clearSelectedSlots() {
+        guard !selectedSlots.isEmpty else { return }
+        snapshotCalendarState()
         for slot in selectedSlots {
             assignments.removeValue(forKey: slot)
             slotTimes.removeValue(forKey: slot)
@@ -76,6 +174,7 @@ final class MealPlanningCoordinator: ObservableObject {
             activeTab = .food
             return
         }
+        snapshotCalendarState()
         for slot in selectedSlots {
             for id in selectedFoodIDs {
                 let quantity = selectedFoodQuantities[id] ?? 1

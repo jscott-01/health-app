@@ -24,19 +24,29 @@ struct ContentView: View {
     @State private var preRecordingSearchText = ""
     @FocusState private var searchFocused: Bool
 
-    private var isReviewingSelectedOnly: Bool {
-        coordinator.isActive && showRecordingSelectedOnly
+    /// True while foods can be picked for meal slots: either an explicit
+    /// recording flow is running, or the calendar's edit session is open in
+    /// Meals focus (so switching to this tab mid-edit lands directly in the
+    /// record-meals view). Times focus deliberately doesn't count — that
+    /// session is about slot times, not foods.
+    private var isRecordingSession: Bool {
+        coordinator.isActive ||
+            (coordinator.isEditingCalendar && coordinator.calendarEditFocus == .meals)
     }
 
-    /// True only while a recording flow is active AND this tab is the one
-    /// on screen. Gating on the active tab (not just `coordinator.isActive`)
+    private var isReviewingSelectedOnly: Bool {
+        isRecordingSession && showRecordingSelectedOnly
+    }
+
+    /// True only while a recording session is on AND this tab is the one
+    /// on screen. Gating on the active tab (not just the session flag)
     /// matters for shortcuts like the swipe-to-Calendar action: that flow
     /// sets `coordinator.isActive` true but immediately switches to
     /// Calendar, and this tab's List must never enter edit mode for even
     /// one render in that case, or its native leading delete accessory
     /// briefly flashes before the tab switch completes.
     private var isRecordingHere: Bool {
-        coordinator.isActive && coordinator.activeTab == .food
+        isRecordingSession && coordinator.activeTab == .food
     }
 
     /// Recording is driven by the shared coordinator, which may flip to
@@ -330,7 +340,7 @@ struct ContentView: View {
                                 // leading checkmark).
                                 .listRowBackground(Color(.secondarySystemGroupedBackground))
                                 .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                    if !coordinator.isActive {
+                                    if !isRecordingSession {
                                         Button {
                                             quickAddToCalendar(preselecting: health)
                                         } label: {
@@ -344,7 +354,7 @@ struct ContentView: View {
                                 let ids = Set(offsets.map { filteredHealths[$0].id })
                                 Task { await viewModel.deleteByIDs(ids) }
                             } : nil)
-                            .onMove(perform: (activeFilters.isEmpty && !isAlphabetical && !coordinator.isActive) ? { from, to in
+                            .onMove(perform: (activeFilters.isEmpty && !isAlphabetical && !isRecordingSession) ? { from, to in
                                 viewModel.move(from: from, to: to)
                             } : nil)
                         }
@@ -363,7 +373,7 @@ struct ContentView: View {
             .onChange(of: coordinator.selectedFoodIDs) { _, new in
                 if new.isEmpty { exitReviewingSelectedOnly() }
             }
-            .onChange(of: coordinator.isActive) { _, active in
+            .onChange(of: isRecordingSession) { _, active in
                 if active {
                     // Snapshots whatever filtering was in place before recording
                     // began, regardless of which tab started it, so any filter/tag/
@@ -395,10 +405,16 @@ struct ContentView: View {
             .navigationTitle("")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(coordinator.isActive ? "Cancel" : (effectiveEditMode == .active ? "Done" : "Edit")) {
+                    Button(isRecordingSession ? "Cancel" : (effectiveEditMode == .active ? "Done" : "Edit")) {
                         withAnimation {
-                            if coordinator.isActive {
+                            if isRecordingSession {
+                                // Ends the whole session: the recording flow
+                                // and, if the session came from the calendar's
+                                // Edit/Meals mode, that edit session too —
+                                // otherwise it would immediately re-open the
+                                // record view here.
                                 coordinator.cancel()
+                                coordinator.isEditingCalendar = false
                             } else {
                                 manualEditMode = manualEditMode == .active ? .inactive : .active
                                 if manualEditMode == .inactive { selection.removeAll() }
@@ -408,7 +424,7 @@ struct ContentView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     if effectiveEditMode == .active {
-                        if coordinator.isActive {
+                        if isRecordingSession {
                             HStack(spacing: 12) {
                                 Button {
                                     // Deliberately not wrapped in withAnimation: newly

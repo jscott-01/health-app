@@ -6,8 +6,10 @@ struct CalendarView: View {
     @AppStorage("netCarbsEnabled") private var netCarbsEnabled = true
     @State private var currentWeekStart = CalendarView.startOfWeek(for: Date())
     @State private var showingMonthPicker = false
-    @State private var isEditingColumns = false
-    @State private var editFocus: CalendarEditFocus = .meals
+    /// True while edit mode was entered automatically for a Food-tab
+    /// recording flow rather than by the user, so it can exit automatically
+    /// when the recording completes (and cancel the recording if dismissed).
+    @State private var autoEnteredEditForRecording = false
     @State private var editHour = 12
     @State private var editIsPM = false
     @State private var editMinuteIsHalfPast = false
@@ -59,7 +61,7 @@ struct CalendarView: View {
     /// started from the Food tab is waiting for meal slots to be picked. The
     /// default view is read-only.
     private var isSelectionEnabled: Bool {
-        isEditingColumns || coordinator.isActive
+        coordinator.isEditingCalendar || coordinator.isActive
     }
 
     // MARK: Bulk selection (edit mode only)
@@ -123,7 +125,7 @@ struct CalendarView: View {
     /// Paste replaces the target slot's focused payload outright: an empty
     /// copied cell clears it. The unfocused payload is untouched.
     private func apply(_ cell: SlotClipboardCell, to key: MealSlotKey) {
-        switch editFocus {
+        switch coordinator.calendarEditFocus {
         case .meals:
             if cell.foods.isEmpty {
                 coordinator.assignments.removeValue(forKey: key)
@@ -159,7 +161,7 @@ struct CalendarView: View {
     /// (assigned food in Meals mode, a time in Times mode). Copy and Clear
     /// only enable when the selection holds something to act on.
     private var selectionHasFocusedContent: Bool {
-        switch editFocus {
+        switch coordinator.calendarEditFocus {
         case .meals:
             coordinator.selectedSlots.contains {
                 !(coordinator.assignments[$0]?.isEmpty ?? true)
@@ -260,7 +262,7 @@ struct CalendarView: View {
         HStack(spacing: 16) {
             Button {
                 withAnimation {
-                    coordinator.copySelectedSlots(focus: editFocus)
+                    coordinator.copySelectedSlots(focus: coordinator.calendarEditFocus)
                 }
             } label: {
                 Image(systemName: "doc.on.doc")
@@ -300,7 +302,7 @@ struct CalendarView: View {
             .disabled(coordinator.slotClipboard.isEmpty || coordinator.selectedSlots.isEmpty)
             Button("Clear") {
                 withAnimation {
-                    coordinator.clearSelectedSlots(focus: editFocus)
+                    coordinator.clearSelectedSlots(focus: coordinator.calendarEditFocus)
                 }
             }
             .foregroundStyle(selectionHasFocusedContent ? Color.red : Color.red.opacity(0.35))
@@ -340,13 +342,13 @@ struct CalendarView: View {
         HStack {
             Text(monthLabel)
                 .font(.headline)
-            if isEditingColumns {
+            if coordinator.isEditingCalendar {
                 undoRedoControls
                     .padding(.leading, 14)
                     .transition(.opacity)
             }
             Spacer()
-            if isEditingColumns {
+            if coordinator.isEditingCalendar {
                 editClipboardControls
                     .transition(.opacity)
             } else {
@@ -371,7 +373,7 @@ struct CalendarView: View {
                         .font(.caption)
                         .fontWeight(.semibold)
                         .foregroundStyle(Color.secondary)
-                    if isEditingColumns {
+                    if coordinator.isEditingCalendar {
                         GroupSelectIndicator(state: selectionState(for: columnSlotKeys(index)))
                             .transition(.opacity)
                     }
@@ -386,11 +388,11 @@ struct CalendarView: View {
                 .frame(height: headerRowHeight)
                 .contentShape(Rectangle())
                 .onTapGesture {
-                    guard isEditingColumns else { return }
+                    guard coordinator.isEditingCalendar else { return }
                     coordinator.toggleGroup(columnSlotKeys(index))
                 }
             }
-            if isEditingColumns {
+            if coordinator.isEditingCalendar {
                 HStack(spacing: 18) {
                     if mealColumnCount > 1 {
                         Button {
@@ -421,7 +423,10 @@ struct CalendarView: View {
     }
 
     private var editTimeBar: some View {
-        HStack(spacing: 12) {
+        // Tighter spacing than the default 12: the capsule button's internal
+        // padding widens the row, and the bar must stay narrower than the
+        // screen or it shifts the whole calendar.
+        HStack(spacing: 8) {
             Picker("Hour", selection: $editHour) {
                 ForEach(1...12, id: \.self) { hour in
                     Text("\(hour)").tag(hour)
@@ -448,46 +453,36 @@ struct CalendarView: View {
             // and with it the whole calendar VStack — wider than the screen.
             Spacer(minLength: 0)
             Button("Add Time") {
+                guard !coordinator.selectedSlots.isEmpty else { return }
                 withAnimation {
                     coordinator.assignTime(editTime, to: coordinator.selectedSlots)
                 }
             }
             .fontWeight(.semibold)
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            // Same pattern as addFoodBar: guarded action instead of
+            // .disabled, because the prominent style paints disabled
+            // buttons grey and ignores the dimmed-blue tint.
+            .tint(coordinator.selectedSlots.isEmpty ? Color.blue.opacity(0.35) : Color.blue)
             .fixedSize()
-            .disabled(coordinator.selectedSlots.isEmpty)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(.bar)
     }
 
-    /// Toggles the edit session, resetting whatever state shouldn't outlive
-    /// the transition in either direction.
+    /// Toggles the edit session. Entry/exit side effects live in the
+    /// `onChange(of: coordinator.isEditingCalendar)` handler rather than
+    /// here, so they run no matter who flips the session — this button, the
+    /// Food tab's Cancel, or the recording auto-enter/exit.
     private var editModeButton: some View {
         Button {
-            let turningOn = !isEditingColumns
             withAnimation {
-                isEditingColumns.toggle()
-                // A selection made in one mode shouldn't carry into
-                // the other: the two modes use it for different
-                // actions (assign food vs. clear/set time).
-                if !coordinator.selectedSlots.isEmpty {
-                    coordinator.selectedSlots.removeAll()
-                }
-                // The clipboard is an edit-session tool: leaving
-                // Edit discards it along with the dashed
-                // copied-source markers.
-                if !turningOn {
-                    coordinator.slotClipboard.removeAll()
-                    coordinator.copiedSlots.removeAll()
-                }
-            }
-            if turningOn {
-                editFocus = .meals
-                resetEditTimeToNow()
+                coordinator.isEditingCalendar.toggle()
             }
         } label: {
-            if isEditingColumns {
+            if coordinator.isEditingCalendar {
                 // Nudged right so the checkmark sits centered in the white
                 // space the grouped toolbar pill gives it before the
                 // Meals/Times segments.
@@ -504,12 +499,18 @@ struct CalendarView: View {
     /// (routing to the Food tab first if none is picked yet).
     private var addFoodBar: some View {
         Button("Add Food") {
+            guard !coordinator.selectedSlots.isEmpty else { return }
             coordinator.begin()
             coordinator.attemptAssign()
         }
         .font(.title3)
         .fontWeight(.semibold)
-        .disabled(coordinator.selectedSlots.isEmpty)
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
+        // Not .disabled: the prominent style paints disabled buttons system
+        // grey, ignoring tint. Guarding the action instead keeps the
+        // inactive state a faded blue (matching the clipboard buttons).
+        .tint(coordinator.selectedSlots.isEmpty ? Color.blue.opacity(0.35) : Color.blue)
         .frame(maxWidth: .infinity, minHeight: 34)
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -526,7 +527,7 @@ struct CalendarView: View {
                             // Corner above the day labels: selects/deselects the
                             // whole week's slots while editing.
                             Group {
-                                if isEditingColumns {
+                                if coordinator.isEditingCalendar {
                                     GroupSelectIndicator(state: selectionState(for: allSlotKeys), size: 16)
                                         .transition(.opacity)
                                 } else {
@@ -536,14 +537,14 @@ struct CalendarView: View {
                             .frame(width: labelColumnWidth, height: headerRowHeight)
                             .contentShape(Rectangle())
                             .onTapGesture {
-                                guard isEditingColumns else { return }
+                                guard coordinator.isEditingCalendar else { return }
                                 coordinator.toggleGroup(allSlotKeys)
                             }
                             ForEach(0..<7, id: \.self) { index in
                                 DayLabel(
                                     text: dayLabels[index],
                                     date: weekDates[index],
-                                    selectionState: isEditingColumns
+                                    selectionState: coordinator.isEditingCalendar
                                         ? selectionState(for: daySlotKeys(weekDates[index]))
                                         : nil
                                 )
@@ -552,7 +553,7 @@ struct CalendarView: View {
                                 .onTapGesture {
                                     // Tap is reserved for a future day view
                                     // outside of edit mode.
-                                    guard isEditingColumns else { return }
+                                    guard coordinator.isEditingCalendar else { return }
                                     coordinator.toggleGroup(daySlotKeys(weekDates[index]))
                                 }
                                 if index < 6 { Divider() }
@@ -579,7 +580,7 @@ struct CalendarView: View {
                                         )
                                         .contentShape(Rectangle())
                                         .onTapGesture {
-                                            guard isEditingColumns else { return }
+                                            guard coordinator.isEditingCalendar else { return }
                                             coordinator.toggleGroup(daySlotKeys(weekDates[index]))
                                         }
                                         ForEach(0..<slotCount(for: weekDates[index]), id: \.self) { slotIndex in
@@ -606,8 +607,8 @@ struct CalendarView: View {
                         }
                     }
                 }
-                if isEditingColumns {
-                    switch editFocus {
+                if coordinator.isEditingCalendar {
+                    switch coordinator.calendarEditFocus {
                     case .meals: addFoodBar
                     case .times: editTimeBar
                     }
@@ -624,9 +625,9 @@ struct CalendarView: View {
                 // background reserve space for the picker around the Edit
                 // button (even collapsed to zero width), and the in-HStack
                 // structural removal is what animated the lingering oval.
-                if isEditingColumns {
+                if coordinator.isEditingCalendar {
                     ToolbarItem(placement: .topBarLeading) {
-                        Picker("Edit Focus", selection: $editFocus) {
+                        Picker("Edit Focus", selection: $coordinator.calendarEditFocus) {
                             Text("Meals").tag(CalendarEditFocus.meals)
                             Text("Times").tag(CalendarEditFocus.times)
                         }
@@ -654,16 +655,6 @@ struct CalendarView: View {
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 17, weight: .semibold))
                         }
-                        // Completes a recording flow that started from the
-                        // Food tab and routed here for slot picking. While
-                        // editing, Add Food lives in the bottom bar instead.
-                        if coordinator.isActive && !isEditingColumns {
-                            Button("Add Food") {
-                                coordinator.begin()
-                                coordinator.attemptAssign()
-                            }
-                            .disabled(coordinator.selectedSlots.isEmpty)
-                        }
                     }
                 }
             }
@@ -682,11 +673,55 @@ struct CalendarView: View {
                     coordinator.selectedSlots.removeAll()
                 }
             }
+            // Entry/exit side effects for the edit session, centralized so
+            // they run regardless of who toggles it (the ✓/Edit button, the
+            // Food tab's Cancel, or the recording auto-enter/exit below).
+            .onChange(of: coordinator.isEditingCalendar) { _, editing in
+                withAnimation {
+                    // A selection made in one mode shouldn't carry into the
+                    // other: the two modes use it for different actions.
+                    if !coordinator.selectedSlots.isEmpty {
+                        coordinator.selectedSlots.removeAll()
+                    }
+                    // The clipboard is an edit-session tool: leaving Edit
+                    // discards it along with the dashed copied markers.
+                    if !editing {
+                        coordinator.slotClipboard.removeAll()
+                        coordinator.copiedSlots.removeAll()
+                    }
+                }
+                if editing {
+                    coordinator.calendarEditFocus = .meals
+                    resetEditTimeToNow()
+                } else if autoEnteredEditForRecording {
+                    // Dismissing an auto-entered recording session ends the
+                    // recording too — otherwise the flow would linger with
+                    // no visible way to complete it.
+                    autoEnteredEditForRecording = false
+                    coordinator.cancel()
+                }
+            }
+            // A recording flow arriving from the Food tab presents the same
+            // Edit/Meals UI as manual editing (bottom Add Food pill instead
+            // of the legacy top-bar button), and leaves it again once the
+            // recording assigns or is cancelled. Manual edit sessions are
+            // untouched: the flag only ever covers auto-entered ones.
+            .onChange(of: coordinator.isActive) { _, isActive in
+                if isActive {
+                    if !coordinator.isEditingCalendar {
+                        autoEnteredEditForRecording = true
+                        withAnimation { coordinator.isEditingCalendar = true }
+                    }
+                } else if autoEnteredEditForRecording {
+                    autoEnteredEditForRecording = false
+                    withAnimation { coordinator.isEditingCalendar = false }
+                }
+            }
             // The clipboard doesn't carry across a focus switch — a meals
             // copy must never paste as times (or vice versa) — but the
             // selection does: the same slots are often the target of both a
             // meal and a time edit.
-            .onChange(of: editFocus) { _, _ in
+            .onChange(of: coordinator.calendarEditFocus) { _, _ in
                 withAnimation {
                     coordinator.slotClipboard.removeAll()
                     coordinator.copiedSlots.removeAll()
@@ -816,17 +851,18 @@ private struct MealSlotView: View {
         RoundedRectangle(cornerRadius: 10)
             .fill(isAssigned ? Color.blue.opacity(0.12) : Color(.secondarySystemBackground))
             .frame(width: 63, height: 59)
-            .overlay(
+            .overlay(alignment: .bottom) {
                 Group {
                     if let assignedTime {
                         Text(Self.timeFormatter.string(from: assignedTime))
                             .font(.system(size: 11, weight: .semibold))
                             .minimumScaleFactor(0.7)
                             .lineLimit(1)
+                            .padding(.bottom, 5)
                     }
                 }
                 .foregroundStyle(isAssigned ? Color.blue.opacity(0.8) : Color.secondary.opacity(0.4))
-            )
+            }
             .overlay(
                 // Dashed "copied, awaiting paste" marker; the solid selection
                 // border takes over when the slot is also selected.
@@ -849,14 +885,13 @@ private struct MealSlotView: View {
                         .offset(x: 4, y: -4)
                 }
             }
-            .overlay(alignment: .bottomTrailing) {
+            .overlay {
                 if assignedCount > 1 {
                     Text("\(assignedCount)")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(4)
                         .background(Circle().fill(Color.blue))
-                        .offset(x: 4, y: 4)
                 }
             }
     }

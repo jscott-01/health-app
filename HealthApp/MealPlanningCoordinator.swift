@@ -41,6 +41,12 @@ enum AppTab: Hashable {
 final class MealPlanningCoordinator: ObservableObject {
     @Published var activeTab: AppTab = .calendar
     @Published var isActive = false
+    /// Whether the calendar tab's edit session is open, and what it's
+    /// focused on. Lives here rather than in CalendarView because other tabs
+    /// react to it: the Food tab shows its record-meals UI whenever the
+    /// calendar is editing meals, so foods can be picked mid-session.
+    @Published var isEditingCalendar = false
+    @Published var calendarEditFocus: CalendarEditFocus = .meals
     @Published var selectedSlots: Set<MealSlotKey> = []
     @Published var selectedFoodIDs: Set<Int> = []
     /// Quantity (servings for combos, count for items) entered per food while

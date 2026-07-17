@@ -3,18 +3,13 @@ import Foundation
 struct ComboItem: Codable, Hashable {
     var name: String
     var quantity: String
-    var calories: String
-    var fat: String
-    var protein: String
-    var carbs: String
-    var fiber: String
+    var calories: Double?
+    var fat: Double?
+    var protein: Double?
+    var carbs: Double?
+    var fiber: Double?
 
-    /// Snapshot of "name|quantity" from when nutrition was last filled in (AI estimate or
-    /// manual entry). Not persisted to the backend — used locally so the Estimate button can
-    /// skip items whose name/quantity haven't changed since nutrition was last set.
-    var nutritionKey: String = ""
-
-    init(name: String, quantity: String = "", calories: String = "", fat: String = "", protein: String = "", carbs: String = "", fiber: String = "", nutritionKey: String = "") {
+    init(name: String, quantity: String = "", calories: Double? = nil, fat: Double? = nil, protein: Double? = nil, carbs: Double? = nil, fiber: Double? = nil) {
         self.name = name
         self.quantity = quantity
         self.calories = calories
@@ -22,7 +17,6 @@ struct ComboItem: Codable, Hashable {
         self.protein = protein
         self.carbs = carbs
         self.fiber = fiber
-        self.nutritionKey = nutritionKey
     }
 
     enum CodingKeys: String, CodingKey {
@@ -34,26 +28,15 @@ struct ComboItem: Codable, Hashable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         name = try container.decode(String.self, forKey: .name)
         quantity = try container.decodeIfPresent(String.self, forKey: .quantity) ?? ""
-        calories = try container.decodeIfPresent(String.self, forKey: .calories) ?? ""
-        fat = try container.decodeIfPresent(String.self, forKey: .fat) ?? ""
-        protein = try container.decodeIfPresent(String.self, forKey: .protein) ?? ""
-        carbs = try container.decodeIfPresent(String.self, forKey: .carbs) ?? ""
-        fiber = try container.decodeIfPresent(String.self, forKey: .fiber) ?? ""
-        // Nutrition loaded from the backend is already "filled in" — key it to the
-        // decoded name/quantity so Estimate treats it as fresh until either changes.
-        let hasNutrition = !(calories.isEmpty && fat.isEmpty && protein.isEmpty && carbs.isEmpty && fiber.isEmpty)
-        nutritionKey = hasNutrition ? "\(name)|\(quantity)" : ""
+        calories = try? container.decodeIfPresent(Double.self, forKey: .calories)
+        fat = try? container.decodeIfPresent(Double.self, forKey: .fat)
+        protein = try? container.decodeIfPresent(Double.self, forKey: .protein)
+        carbs = try? container.decodeIfPresent(Double.self, forKey: .carbs)
+        fiber = try? container.decodeIfPresent(Double.self, forKey: .fiber)
     }
 
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(name, forKey: .name)
-        try container.encode(quantity, forKey: .quantity)
-        try container.encode(calories, forKey: .calories)
-        try container.encode(fat, forKey: .fat)
-        try container.encode(protein, forKey: .protein)
-        try container.encode(carbs, forKey: .carbs)
-        try container.encode(fiber, forKey: .fiber)
+    var nutrition: Nutrition {
+        Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs, fiber: fiber)
     }
 }
 
@@ -78,11 +61,11 @@ struct HealthItem: Identifiable, Codable, Hashable {
     var staple: Bool
     var itemDescription: String
     var showNutrition: Bool
-    var calories: String
-    var fat: String
-    var protein: String
-    var carbs: String
-    var fiber: String
+    var calories: Double?
+    var fat: Double?
+    var protein: Double?
+    var carbs: Double?
+    var fiber: Double?
     var comboItems: [ComboItem]
     var instructions: [String]
     var links: [ItemLink]
@@ -111,11 +94,11 @@ struct HealthItem: Identifiable, Codable, Hashable {
         staple          = (try? c.decodeIfPresent(Bool.self,        forKey: .staple))          ?? false
         itemDescription = (try? c.decodeIfPresent(String.self,      forKey: .itemDescription)) ?? ""
         showNutrition   = (try? c.decodeIfPresent(Bool.self,        forKey: .showNutrition))   ?? false
-        calories        = (try? c.decodeIfPresent(String.self,      forKey: .calories))        ?? ""
-        fat             = (try? c.decodeIfPresent(String.self,      forKey: .fat))             ?? ""
-        protein         = (try? c.decodeIfPresent(String.self,      forKey: .protein))         ?? ""
-        carbs           = (try? c.decodeIfPresent(String.self,      forKey: .carbs))        ?? ""
-        fiber           = (try? c.decodeIfPresent(String.self,      forKey: .fiber))        ?? ""
+        calories        = try? c.decodeIfPresent(Double.self,       forKey: .calories)
+        fat             = try? c.decodeIfPresent(Double.self,       forKey: .fat)
+        protein         = try? c.decodeIfPresent(Double.self,       forKey: .protein)
+        carbs           = try? c.decodeIfPresent(Double.self,       forKey: .carbs)
+        fiber           = try? c.decodeIfPresent(Double.self,       forKey: .fiber)
         comboItems      = (try? c.decodeIfPresent([ComboItem].self, forKey: .comboItems))      ?? []
         instructions    = (try? c.decodeIfPresent([String].self,    forKey: .instructions))    ?? []
         links           = (try? c.decodeIfPresent([ItemLink].self,  forKey: .links))           ?? []
@@ -126,17 +109,21 @@ struct HealthItem: Identifiable, Codable, Hashable {
 }
 
 extension HealthItem {
+    var nutrition: Nutrition {
+        Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs, fiber: fiber)
+    }
+
     /// Raw macro totals: this item's own fields for "Item" category, or the sum of its
     /// combo items for "Combo" category (mirrors the combo detail view's calculation).
     var nutritionTotals: (calories: Double, fat: Double, protein: Double, carbs: Double, fiber: Double) {
         guard category == "Combo" else {
-            return (Double(calories) ?? 0, Double(fat) ?? 0, Double(protein) ?? 0, Double(carbs) ?? 0, Double(fiber) ?? 0)
+            return (calories ?? 0, fat ?? 0, protein ?? 0, carbs ?? 0, fiber ?? 0)
         }
-        let cal   = comboItems.compactMap { Double($0.calories) }.reduce(0, +)
-        let fat   = comboItems.compactMap { Double($0.fat) }.reduce(0, +)
-        let pro   = comboItems.compactMap { Double($0.protein) }.reduce(0, +)
-        let carb  = comboItems.compactMap { Double($0.carbs) }.reduce(0, +)
-        let fiber = comboItems.compactMap { Double($0.fiber) }.reduce(0, +)
+        let cal   = comboItems.compactMap(\.calories).reduce(0, +)
+        let fat   = comboItems.compactMap(\.fat).reduce(0, +)
+        let pro   = comboItems.compactMap(\.protein).reduce(0, +)
+        let carb  = comboItems.compactMap(\.carbs).reduce(0, +)
+        let fiber = comboItems.compactMap(\.fiber).reduce(0, +)
         return (cal, fat, pro, carb, fiber)
     }
 }
@@ -151,11 +138,11 @@ struct NewHealthItem: Codable {
     var staple: Bool
     var itemDescription: String
     var showNutrition: Bool
-    var calories: String
-    var fat: String
-    var protein: String
-    var carbs: String
-    var fiber: String
+    var calories: Double?
+    var fat: Double?
+    var protein: Double?
+    var carbs: Double?
+    var fiber: Double?
     var comboItems: [ComboItem]
     var instructions: [String]
     var links: [ItemLink]
@@ -168,6 +155,32 @@ struct NewHealthItem: Codable {
         case showNutrition = "show_nutrition"
         case carbs, fiber
         case comboItems = "combo_items"
+    }
+
+    /// Custom encode so nil nutrition values are sent as explicit JSON nulls.
+    /// PATCH /health only applies fields present in the body, so omitting the
+    /// key (Codable's default for nil) would make clearing a value impossible.
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(title, forKey: .title)
+        try c.encode(category, forKey: .category)
+        try c.encode(breakfast, forKey: .breakfast)
+        try c.encode(lunch, forKey: .lunch)
+        try c.encode(dinner, forKey: .dinner)
+        try c.encode(snack, forKey: .snack)
+        try c.encode(staple, forKey: .staple)
+        try c.encode(itemDescription, forKey: .itemDescription)
+        try c.encode(showNutrition, forKey: .showNutrition)
+        try c.encode(calories, forKey: .calories)
+        try c.encode(fat, forKey: .fat)
+        try c.encode(protein, forKey: .protein)
+        try c.encode(carbs, forKey: .carbs)
+        try c.encode(fiber, forKey: .fiber)
+        try c.encode(comboItems, forKey: .comboItems)
+        try c.encode(instructions, forKey: .instructions)
+        try c.encode(links, forKey: .links)
+        try c.encode(tags, forKey: .tags)
+        try c.encode(source, forKey: .source)
     }
 }
 

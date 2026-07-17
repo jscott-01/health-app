@@ -98,7 +98,7 @@ struct ContentView: View {
         coordinator.selectedFoodIDs = [health.id]
         if health.category == "Combo" {
             let saved = UserDefaults.standard.string(forKey: HealthRow.servingsDefaultsKey(for: health.id)) ?? "1"
-            coordinator.selectedFoodQuantities[health.id] = HealthRow.parseQuantity(saved)
+            coordinator.selectedFoodQuantities[health.id] = QuantityMath.parse(saved)
         } else {
             coordinator.selectedFoodQuantities.removeValue(forKey: health.id)
         }
@@ -544,18 +544,6 @@ private struct HealthRow: View {
 
     fileprivate static func servingsDefaultsKey(for id: Int) -> String { "combo_servings_\(id)" }
 
-    /// Parses a record-mode quantity field, accepting plain numbers ("5") or
-    /// simple fractions ("1/2"). Falls back to 1 for empty/invalid input.
-    fileprivate static func parseQuantity(_ text: String) -> Double {
-        let s = text.trimmingCharacters(in: .whitespaces)
-        if let d = Double(s) { return d }
-        let parts = s.split(separator: "/", maxSplits: 1)
-        if parts.count == 2, let num = Double(parts[0]), let den = Double(parts[1]), den != 0 {
-            return num / den
-        }
-        return 1
-    }
-
     init(health: HealthItem, isCondensed: Bool, isRecording: Bool, isReviewingSelection: Bool, availableTags: [String], onRename: @escaping (NewHealthItem) async -> Void) {
         self.health = health
         self.isCondensed = isCondensed
@@ -613,11 +601,11 @@ private struct HealthRow: View {
         // so `attemptAssign` scales this food's nutrition contribution by it.
         .onChange(of: recordServingsText) { _, new in
             guard isRecording else { return }
-            coordinator.selectedFoodQuantities[health.id] = Self.parseQuantity(new)
+            coordinator.selectedFoodQuantities[health.id] = QuantityMath.parse(new)
         }
         .onChange(of: itemQuantityText) { _, new in
             guard isRecording else { return }
-            coordinator.selectedFoodQuantities[health.id] = Self.parseQuantity(new)
+            coordinator.selectedFoodQuantities[health.id] = QuantityMath.parse(new)
         }
         // Also captures the quantity the moment this row is selected, since a
         // combo's field may already show its saved servings (e.g. "1/8") without
@@ -625,7 +613,7 @@ private struct HealthRow: View {
         .onChange(of: coordinator.selectedFoodIDs) { _, ids in
             guard isRecording, ids.contains(health.id) else { return }
             let text = health.category == "Combo" ? recordServingsText : itemQuantityText
-            coordinator.selectedFoodQuantities[health.id] = Self.parseQuantity(text)
+            coordinator.selectedFoodQuantities[health.id] = QuantityMath.parse(text)
         }
         .sheet(isPresented: $showingEdit) {
             EditHealthView(item: health, availableTags: availableTags, onSave: onRename)
@@ -719,274 +707,18 @@ private struct HealthRow: View {
 
             // Description + links (items only, expanded)
             if isExpanded && health.category == "Item" && (!health.itemDescription.isEmpty || !health.links.isEmpty || hasItemNutrition) {
-                VStack(alignment: .leading, spacing: 4) {
-                    if let summary = itemNutrition.summary(netCarbsEnabled: netCarbsEnabled, displayFiberEnabled: displayFiberEnabled) {
-                        Text("Nutrition")
-                            .font(.subheadline)
-                            .fontWeight(.semibold)
-                            .foregroundStyle(.secondary)
-                        Text(summary)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    if !health.itemDescription.isEmpty {
-                        if hasItemNutrition { Spacer().frame(height: 8) }
-                        Text("Description")
-                            .font(.subheadline)
-                            .fontWeight(.semibold)
-                            .foregroundStyle(.secondary)
-                        Text(health.itemDescription)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    if !health.links.isEmpty {
-                        if hasItemNutrition || !health.itemDescription.isEmpty { Spacer().frame(height: 8) }
-                        Text("Links")
-                            .font(.subheadline)
-                            .fontWeight(.semibold)
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(health.links, id: \.self) { link in
-                        if let url = URL(string: link.url) {
-                            Link(destination: url) {
-                                HStack(spacing: 5) {
-                                    Image(systemName: "link")
-                                        .font(.subheadline)
-                                    Text(link.title.isEmpty
-                                         ? (URL(string: link.url)?.host ?? link.url)
-                                         : link.title)
-                                        .font(.body)
-                                        .lineLimit(1)
-                                        .truncationMode(.tail)
-                                }
-                                .foregroundStyle(.blue)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-                .padding(.leading, 6)
+                ItemDetailView(health: health)
             }
 
             // Line 3: expanded combo detail
             if isExpanded && health.category == "Combo" && (!health.comboItems.isEmpty || !health.instructions.isEmpty || !health.links.isEmpty) {
-                VStack(alignment: .leading, spacing: 4) {
-                    if !health.comboItems.isEmpty {
-                        let servings: Double = {
-                            let s = servingsText.trimmingCharacters(in: .whitespaces)
-                            if let d = Double(s) { return d }
-                            let parts = s.split(separator: "/", maxSplits: 1)
-                            if parts.count == 2, let num = Double(parts[0]), let den = Double(parts[1]), den != 0 {
-                                return num / den
-                            }
-                            return 1.0
-                        }()
-                        let activeItems = health.comboItems.indices
-                            .filter { !disabledItems.contains($0) }
-                            .map { health.comboItems[$0] }
-                        let totalCal  = activeItems.compactMap { Double($0.calories) }.reduce(0, +) * servings
-                        let totalFat  = activeItems.compactMap { Double($0.fat) }.reduce(0, +) * servings
-                        let totalPro  = activeItems.compactMap { Double($0.protein) }.reduce(0, +) * servings
-                        let totalCarb = activeItems.compactMap { Double($0.carbs) }.reduce(0, +) * servings
-                        let totalFiber = activeItems.compactMap { Double($0.fiber) }.reduce(0, +) * servings
-                        let hasNutrition = activeItems.contains {
-                            !Nutrition(calories: $0.calories, fat: $0.fat, protein: $0.protein, carbs: $0.carbs, fiber: $0.fiber).isEmpty
-                        }
-                        if health.showNutrition && hasNutrition {
-                            let fmt: (Double) -> String = {
-                                let rounded = (($0 * 10).rounded()) / 10
-                                return rounded.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(rounded)) : String(format: "%.1f", rounded)
-                            }
-                            let totals = Nutrition(
-                                calories: totalCal  > 0 ? fmt(totalCal)  : "",
-                                fat:      totalFat  > 0 ? fmt(totalFat)  : "",
-                                protein:  totalPro  > 0 ? fmt(totalPro)  : "",
-                                carbs:    totalCarb > 0 ? fmt(totalCarb) : "",
-                                fiber:    totalFiber > 0 ? fmt(totalFiber) : ""
-                            )
-                            if let summary = totals.summary(netCarbsEnabled: netCarbsEnabled, displayFiberEnabled: displayFiberEnabled) {
-                                Text("Nutrition")
-                                    .font(.subheadline)
-                                    .fontWeight(.semibold)
-                                    .foregroundStyle(.secondary)
-                                Text(summary)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                Spacer().frame(height: 8)
-                            }
-                        }
-                        HStack(spacing: 6) {
-                            Text("Servings")
-                                .font(.subheadline)
-                                .fontWeight(.semibold)
-                                .foregroundStyle(.secondary)
-                            if isEditingServings {
-                                TextField("1", text: $servingsText)
-                                    .font(.subheadline)
-                                    .keyboardType(.decimalPad)
-                                    .frame(width: 48)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 3)
-                                    .background(Color(.systemGray5))
-                                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                                    .onChange(of: servingsText) { _, new in
-                                        let filtered = new.filter { $0.isNumber || $0 == "." || $0 == "/" }
-                                        if filtered != new { servingsText = filtered }
-                                    }
-                                Button {
-                                    if servingsText.isEmpty { servingsText = "1" }
-                                    isEditingServings = false
-                                } label: {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(.blue)
-                                        .font(.subheadline)
-                                }
-                                .buttonStyle(.plain)
-                            } else {
-                                Button {
-                                    isEditingServings = true
-                                } label: {
-                                    Text(servingsText.isEmpty ? "1" : servingsText)
-                                        .font(.subheadline)
-                                        .foregroundStyle(.blue)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3)
-                                        .background(Color.blue.opacity(0.1))
-                                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                                }
-                                .buttonStyle(.plain)
-                                if servingsText != "1" && !servingsText.isEmpty {
-                                    Spacer().frame(width: 3)
-                                    Button {
-                                        servingsText = "1"
-                                        isEditingServings = false
-                                    } label: {
-                                        Image(systemName: "arrow.uturn.backward.circle")
-                                            .foregroundStyle(.secondary)
-                                            .font(.subheadline)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                        Spacer().frame(height: 8)
-                        Text("Items")
-                            .font(.subheadline)
-                            .fontWeight(.semibold)
-                            .foregroundStyle(.secondary)
-                        VStack(alignment: .leading, spacing: 0) {
-                            ForEach(health.comboItems.indices, id: \.self) { index in
-                                if index > 0 {
-                                    Rectangle()
-                                        .fill(Color(uiColor: .separator))
-                                        .frame(height: 1)
-                                        .padding(.vertical, 6)
-                                }
-                                Button {
-                                    if disabledItems.contains(index) {
-                                        disabledItems.remove(index)
-                                    } else {
-                                        disabledItems.insert(index)
-                                    }
-                                } label: {
-                                    HStack {
-                                        Text(health.comboItems[index].name)
-                                            .font(.subheadline)
-                                            .foregroundStyle(.secondary)
-                                            .strikethrough(disabledItems.contains(index))
-                                        if !health.comboItems[index].quantity.isEmpty {
-                                            Spacer()
-                                            let qty = health.comboItems[index].quantity
-                                            let displayQty: String = {
-                                                guard let (val, unit) = parseLeadingNumber(qty) else { return qty }
-                                                let scaled = formatNumber(val * servings)
-                                                return unit.isEmpty ? scaled : "\(scaled) \(unit)"
-                                            }()
-                                            Text(displayQty)
-                                                .font(.subheadline)
-                                                .foregroundStyle(.secondary)
-                                                .strikethrough(disabledItems.contains(index))
-                                        }
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .opacity(disabledItems.contains(index) ? 0.4 : 1.0)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                    if !health.instructions.isEmpty {
-                        if !health.comboItems.isEmpty { Spacer().frame(height: 12) }
-                        HStack {
-                            Text("Instructions")
-                                .font(.subheadline)
-                                .fontWeight(.semibold)
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            if !disabledInstructions.isEmpty {
-                                Button("Reset") {
-                                    disabledInstructions.removeAll()
-                                }
-                                .font(.subheadline)
-                                .foregroundStyle(.blue)
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        ForEach(health.instructions.indices, id: \.self) { index in
-                            Button {
-                                if disabledInstructions.contains(index) {
-                                    disabledInstructions.remove(index)
-                                } else {
-                                    disabledInstructions.insert(index)
-                                }
-                            } label: {
-                                HStack(alignment: .top, spacing: 5) {
-                                    Text("·")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                        .strikethrough(disabledInstructions.contains(index))
-                                    Text(health.instructions[index])
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                        .strikethrough(disabledInstructions.contains(index))
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                                .opacity(disabledInstructions.contains(index) ? 0.4 : 1.0)
-                                .padding(.vertical, 4)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    if !health.links.isEmpty {
-                        if !health.comboItems.isEmpty || !health.instructions.isEmpty { Spacer().frame(height: 12) }
-                        Text("Links")
-                            .font(.subheadline)
-                            .fontWeight(.semibold)
-                            .foregroundStyle(.secondary)
-                        ForEach(health.links, id: \.self) { link in
-                            if let url = URL(string: link.url) {
-                                Link(destination: url) {
-                                    HStack(spacing: 5) {
-                                        Image(systemName: "link")
-                                            .font(.subheadline)
-                                        Text(link.title.isEmpty
-                                             ? (URL(string: link.url)?.host ?? link.url)
-                                             : link.title)
-                                            .font(.body)
-                                            .lineLimit(1)
-                                            .truncationMode(.tail)
-                                    }
-                                    .foregroundStyle(.blue)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-                .padding(.leading, 6)
-                .padding(.trailing, 6)
+                ComboDetailView(
+                    health: health,
+                    servingsText: $servingsText,
+                    isEditingServings: $isEditingServings,
+                    disabledItems: $disabledItems,
+                    disabledInstructions: $disabledInstructions
+                )
             }
 
             // Tags (expanded, both categories)
@@ -1039,72 +771,6 @@ private struct HealthRow: View {
         }
     }
 
-    private func parseLeadingNumber(_ text: String) -> (Double, String)? {
-        let s = text.trimmingCharacters(in: .whitespaces)
-        guard !s.isEmpty else { return nil }
-        let tokens = s.split(separator: " ", omittingEmptySubsequences: true)
-        guard !tokens.isEmpty else { return nil }
-
-        func parseFraction(_ t: Substring) -> Double? {
-            let parts = t.split(separator: "/")
-            guard parts.count == 2,
-                  let num = Double(parts[0]), let den = Double(parts[1]), den != 0
-            else { return nil }
-            return num / den
-        }
-
-        func unitAfter(_ tokenCount: Int) -> String {
-            let consumed = tokens.prefix(tokenCount).map(String.init).joined(separator: " ")
-            let rest = s.dropFirst(consumed.count).trimmingCharacters(in: .whitespaces)
-            return rest
-        }
-
-        // "1 1/2 cups" — mixed number
-        if tokens.count >= 2, let whole = Double(tokens[0]),
-           whole.truncatingRemainder(dividingBy: 1) == 0,
-           let frac = parseFraction(tokens[1]) {
-            return (whole + frac, unitAfter(2))
-        }
-        // "1 and 1/2 cups" or "1 & 1/2 cups" — mixed number with conjunction
-        if tokens.count >= 3, let whole = Double(tokens[0]),
-           whole.truncatingRemainder(dividingBy: 1) == 0,
-           (tokens[1] == "and" || tokens[1] == "&"),
-           let frac = parseFraction(tokens[2]) {
-            return (whole + frac, unitAfter(3))
-        }
-        // "1/2 cups" — pure fraction
-        if let frac = parseFraction(tokens[0]) {
-            return (frac, unitAfter(1))
-        }
-        // "2.5 cups" or "2 cups"
-        if let val = Double(tokens[0]) {
-            return (val, unitAfter(1))
-        }
-        return nil
-    }
-
-    private func formatNumber(_ value: Double) -> String {
-        let whole = Int(value)
-        let frac = value - Double(whole)
-
-        if abs(frac) < 0.001 { return String(whole) }
-
-        let commonFractions: [(Double, String)] = [
-            (1.0/8, "1/8"), (1.0/4, "1/4"), (1.0/3, "1/3"), (3.0/8, "3/8"),
-            (1.0/2, "1/2"), (5.0/8, "5/8"), (2.0/3, "2/3"), (3.0/4, "3/4"),
-            (7.0/8, "7/8")
-        ]
-        for (fracVal, fracStr) in commonFractions {
-            if abs(frac - fracVal) < 0.02 {
-                return whole > 0 ? "\(whole) \(fracStr)" : fracStr
-            }
-        }
-
-        let rounded = ((value * 10).rounded()) / 10
-        return rounded.truncatingRemainder(dividingBy: 1) == 0
-            ? String(Int(rounded))
-            : String(format: "%.1f", rounded)
-    }
 }
 
 private struct MealIndicator: View {
@@ -1151,33 +817,15 @@ private struct TagFilterView: View {
                     )
                 } else {
                     List {
-                        Section {
-                            ForEach(availableTags, id: \.self) { tag in
-                                Button {
-                                    if selectedTags.contains(tag) { selectedTags.remove(tag) }
-                                    else { selectedTags.insert(tag) }
-                                } label: {
-                                    HStack {
-                                        Text(tag)
-                                        Spacer()
-                                        Image(systemName: selectedTags.contains(tag) ? "checkmark.square.fill" : "square")
-                                            .foregroundStyle(selectedTags.contains(tag) ? .blue : .secondary)
-                                    }
-                                }
-                                .foregroundStyle(.primary)
-                            }
-                        } header: {
-                            if !selectedTags.isEmpty {
-                                HStack {
-                                    Spacer()
-                                    Button("Clear") { selectedTags.removeAll() }
-                                        .font(.subheadline)
-                                        .fontWeight(.semibold)
-                                        .foregroundStyle(.blue)
-                                        .textCase(nil)
-                                }
-                            }
-                        }
+                        TagSelectSection(
+                            tags: availableTags,
+                            isSelected: { selectedTags.contains($0) },
+                            toggle: { tag in
+                                if selectedTags.contains(tag) { selectedTags.remove(tag) }
+                                else { selectedTags.insert(tag) }
+                            },
+                            onClear: { selectedTags.removeAll() }
+                        )
                         Section {
                             Button(role: .destructive) {
                                 showingDeleteTags = true
@@ -1223,20 +871,15 @@ private struct DeleteTagsView: View {
     var body: some View {
         NavigationStack {
             List {
-                ForEach(availableTags, id: \.self) { tag in
-                    Button {
+                TagSelectSection(
+                    tags: availableTags,
+                    accent: .red,
+                    isSelected: { tagsToDelete.contains($0) },
+                    toggle: { tag in
                         if tagsToDelete.contains(tag) { tagsToDelete.remove(tag) }
                         else { tagsToDelete.insert(tag) }
-                    } label: {
-                        HStack {
-                            Text(tag)
-                            Spacer()
-                            Image(systemName: tagsToDelete.contains(tag) ? "checkmark.square.fill" : "square")
-                                .foregroundStyle(tagsToDelete.contains(tag) ? .red : .secondary)
-                        }
                     }
-                    .foregroundStyle(.primary)
-                }
+                )
             }
             .navigationTitle("Delete Tags")
             .navigationBarTitleDisplayMode(.inline)
@@ -1274,7 +917,6 @@ private struct BulkTagApplyView: View {
     let onApply: (Set<String>) -> Void
 
     @State private var selectedTags = Set<String>()
-    @State private var newTagText = ""
 
     private var tagOptions: [String] {
         Array(Set(availableTags).union(selectedTags)).sorted()
@@ -1283,43 +925,19 @@ private struct BulkTagApplyView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    ForEach(tagOptions, id: \.self) { tag in
-                        Button {
-                            if selectedTags.contains(tag) { selectedTags.remove(tag) }
-                            else { selectedTags.insert(tag) }
-                        } label: {
-                            HStack {
-                                Text(tag)
-                                Spacer()
-                                Image(systemName: selectedTags.contains(tag) ? "checkmark.square.fill" : "square")
-                                    .foregroundStyle(selectedTags.contains(tag) ? .blue : .secondary)
-                            }
-                        }
-                        .foregroundStyle(.primary)
+                TagSelectSection(
+                    tags: tagOptions,
+                    isSelected: { selectedTags.contains($0) },
+                    toggle: { tag in
+                        if selectedTags.contains(tag) { selectedTags.remove(tag) }
+                        else { selectedTags.insert(tag) }
+                    },
+                    onClear: { selectedTags.removeAll() },
+                    onAddTag: { tag in
+                        guard !selectedTags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) else { return }
+                        selectedTags.insert(tag)
                     }
-                } header: {
-                    if !selectedTags.isEmpty {
-                        HStack {
-                            Spacer()
-                            Button("Clear") { selectedTags.removeAll() }
-                                .font(.subheadline)
-                                .fontWeight(.semibold)
-                                .foregroundStyle(.blue)
-                                .textCase(nil)
-                        }
-                    }
-                }
-                Section {
-                    HStack {
-                        TextField("New tag…", text: $newTagText)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .onSubmit(addTag)
-                        Button("Add", action: addTag)
-                            .disabled(newTagText.trimmingCharacters(in: .whitespaces).isEmpty)
-                    }
-                }
+                )
             }
             .navigationTitle("Apply Tags (\(selectedCount))")
             .navigationBarTitleDisplayMode(.inline)
@@ -1338,15 +956,6 @@ private struct BulkTagApplyView: View {
         }
     }
 
-    private func addTag() {
-        let t = newTagText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, !selectedTags.contains(where: { $0.caseInsensitiveCompare(t) == .orderedSame }) else {
-            newTagText = ""
-            return
-        }
-        selectedTags.insert(t)
-        newTagText = ""
-    }
 }
 
 #Preview {

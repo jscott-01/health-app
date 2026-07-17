@@ -1,0 +1,290 @@
+import SwiftUI
+
+/// Expanded detail for an "Item" row: nutrition summary, description, links.
+struct ItemDetailView: View {
+    let health: HealthItem
+
+    @AppStorage("netCarbsEnabled") private var netCarbsEnabled = true
+    @AppStorage("displayFiberEnabled") private var displayFiberEnabled = false
+
+    var body: some View {
+        let nutrition = Nutrition(calories: health.calories, fat: health.fat, protein: health.protein, carbs: health.carbs, fiber: health.fiber)
+        let hasNutrition = !nutrition.isEmpty
+        VStack(alignment: .leading, spacing: 4) {
+            if let summary = nutrition.summary(netCarbsEnabled: netCarbsEnabled, displayFiberEnabled: displayFiberEnabled) {
+                Text("Nutrition")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.secondary)
+                Text(summary)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            if !health.itemDescription.isEmpty {
+                if hasNutrition { Spacer().frame(height: 8) }
+                Text("Description")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.secondary)
+                Text(health.itemDescription)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            if !health.links.isEmpty {
+                if hasNutrition || !health.itemDescription.isEmpty { Spacer().frame(height: 8) }
+                LinksSection(links: health.links)
+            }
+        }
+        .padding(.leading, 6)
+    }
+}
+
+/// Expanded detail for a "Combo" row: scaled nutrition totals, servings
+/// editor, strikeable ingredient/instruction lists, and links. The servings
+/// text and strike-through state live in the row so they survive
+/// collapse/expand.
+struct ComboDetailView: View {
+    let health: HealthItem
+    @Binding var servingsText: String
+    @Binding var isEditingServings: Bool
+    @Binding var disabledItems: Set<Int>
+    @Binding var disabledInstructions: Set<Int>
+
+    @AppStorage("netCarbsEnabled") private var netCarbsEnabled = true
+    @AppStorage("displayFiberEnabled") private var displayFiberEnabled = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if !health.comboItems.isEmpty {
+                let servings = QuantityMath.parse(servingsText)
+                nutritionTotals(servings: servings)
+                servingsRow
+                Spacer().frame(height: 8)
+                itemList(servings: servings)
+            }
+            if !health.instructions.isEmpty {
+                if !health.comboItems.isEmpty { Spacer().frame(height: 12) }
+                instructionList
+            }
+            if !health.links.isEmpty {
+                if !health.comboItems.isEmpty || !health.instructions.isEmpty { Spacer().frame(height: 12) }
+                LinksSection(links: health.links)
+            }
+        }
+        .padding(.leading, 6)
+        .padding(.trailing, 6)
+    }
+
+    @ViewBuilder
+    private func nutritionTotals(servings: Double) -> some View {
+        let activeItems = health.comboItems.indices
+            .filter { !disabledItems.contains($0) }
+            .map { health.comboItems[$0] }
+        let totalCal  = activeItems.compactMap(\.calories).reduce(0, +) * servings
+        let totalFat  = activeItems.compactMap(\.fat).reduce(0, +) * servings
+        let totalPro  = activeItems.compactMap(\.protein).reduce(0, +) * servings
+        let totalCarb = activeItems.compactMap(\.carbs).reduce(0, +) * servings
+        let totalFiber = activeItems.compactMap(\.fiber).reduce(0, +) * servings
+        let hasNutrition = activeItems.contains { !$0.nutrition.isEmpty }
+        if health.showNutrition && hasNutrition {
+            let totals = Nutrition(
+                calories: totalCal  > 0 ? totalCal  : nil,
+                fat:      totalFat  > 0 ? totalFat  : nil,
+                protein:  totalPro  > 0 ? totalPro  : nil,
+                carbs:    totalCarb > 0 ? totalCarb : nil,
+                fiber:    totalFiber > 0 ? totalFiber : nil
+            )
+            if let summary = totals.summary(netCarbsEnabled: netCarbsEnabled, displayFiberEnabled: displayFiberEnabled) {
+                Text("Nutrition")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.secondary)
+                Text(summary)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Spacer().frame(height: 8)
+            }
+        }
+    }
+
+    private var servingsRow: some View {
+        HStack(spacing: 6) {
+            Text("Servings")
+                .font(.subheadline)
+                .fontWeight(.semibold)
+                .foregroundStyle(.secondary)
+            if isEditingServings {
+                TextField("1", text: $servingsText)
+                    .font(.subheadline)
+                    .keyboardType(.decimalPad)
+                    .frame(width: 48)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(Color(.systemGray5))
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .onChange(of: servingsText) { _, new in
+                        let filtered = new.filter { $0.isNumber || $0 == "." || $0 == "/" }
+                        if filtered != new { servingsText = filtered }
+                    }
+                Button {
+                    if servingsText.isEmpty { servingsText = "1" }
+                    isEditingServings = false
+                } label: {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.blue)
+                        .font(.subheadline)
+                }
+                .buttonStyle(.plain)
+            } else {
+                Button {
+                    isEditingServings = true
+                } label: {
+                    Text(servingsText.isEmpty ? "1" : servingsText)
+                        .font(.subheadline)
+                        .foregroundStyle(.blue)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.blue.opacity(0.1))
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
+                if servingsText != "1" && !servingsText.isEmpty {
+                    Spacer().frame(width: 3)
+                    Button {
+                        servingsText = "1"
+                        isEditingServings = false
+                    } label: {
+                        Image(systemName: "arrow.uturn.backward.circle")
+                            .foregroundStyle(.secondary)
+                            .font(.subheadline)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func itemList(servings: Double) -> some View {
+        Text("Items")
+            .font(.subheadline)
+            .fontWeight(.semibold)
+            .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(health.comboItems.indices, id: \.self) { index in
+                if index > 0 {
+                    Rectangle()
+                        .fill(Color(uiColor: .separator))
+                        .frame(height: 1)
+                        .padding(.vertical, 6)
+                }
+                Button {
+                    if disabledItems.contains(index) {
+                        disabledItems.remove(index)
+                    } else {
+                        disabledItems.insert(index)
+                    }
+                } label: {
+                    HStack {
+                        Text(health.comboItems[index].name)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .strikethrough(disabledItems.contains(index))
+                        if !health.comboItems[index].quantity.isEmpty {
+                            Spacer()
+                            let qty = health.comboItems[index].quantity
+                            let displayQty: String = {
+                                guard let (val, unit) = QuantityMath.parseLeadingNumber(qty) else { return qty }
+                                let scaled = QuantityMath.formatAsFraction(val * servings)
+                                return unit.isEmpty ? scaled : "\(scaled) \(unit)"
+                            }()
+                            Text(displayQty)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .strikethrough(disabledItems.contains(index))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .opacity(disabledItems.contains(index) ? 0.4 : 1.0)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var instructionList: some View {
+        HStack {
+            Text("Instructions")
+                .font(.subheadline)
+                .fontWeight(.semibold)
+                .foregroundStyle(.secondary)
+            Spacer()
+            if !disabledInstructions.isEmpty {
+                Button("Reset") {
+                    disabledInstructions.removeAll()
+                }
+                .font(.subheadline)
+                .foregroundStyle(.blue)
+                .buttonStyle(.plain)
+            }
+        }
+        ForEach(health.instructions.indices, id: \.self) { index in
+            Button {
+                if disabledInstructions.contains(index) {
+                    disabledInstructions.remove(index)
+                } else {
+                    disabledInstructions.insert(index)
+                }
+            } label: {
+                HStack(alignment: .top, spacing: 5) {
+                    Text("·")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .strikethrough(disabledInstructions.contains(index))
+                    Text(health.instructions[index])
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .strikethrough(disabledInstructions.contains(index))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .opacity(disabledInstructions.contains(index) ? 0.4 : 1.0)
+                .padding(.vertical, 4)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+/// "Links" header plus tappable link rows, shared by both detail views.
+struct LinksSection: View {
+    let links: [ItemLink]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Links")
+                .font(.subheadline)
+                .fontWeight(.semibold)
+                .foregroundStyle(.secondary)
+            ForEach(links, id: \.self) { link in
+                if let url = URL(string: link.url) {
+                    Link(destination: url) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "link")
+                                .font(.subheadline)
+                            Text(link.title.isEmpty
+                                 ? (URL(string: link.url)?.host ?? link.url)
+                                 : link.title)
+                                .font(.body)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                        .foregroundStyle(.blue)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+}

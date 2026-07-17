@@ -25,6 +25,9 @@
 		AAAAAAAAAAAAAAAAAAAAAA47 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA46 /* SettingsView.swift */; };
 		AAAAAAAAAAAAAAAAAAAAAA48 /* CalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA49 /* CalendarView.swift */; };
 		AAAAAAAAAAAAAAAAAAAAAA51 /* MealPlanningCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA50 /* MealPlanningCoordinator.swift */; };
+		AAAAAAAAAAAAAAAAAAAAAA53 /* QuantityMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA52 /* QuantityMath.swift */; };
+		AAAAAAAAAAAAAAAAAAAAAA55 /* HealthRowDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA54 /* HealthRowDetails.swift */; };
+		AAAAAAAAAAAAAAAAAAAAAA57 /* TagSelectSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA56 /* TagSelectSection.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -47,6 +50,9 @@
 		AAAAAAAAAAAAAAAAAAAAAA46 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA49 /* CalendarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarView.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA50 /* MealPlanningCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealPlanningCoordinator.swift; sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAA52 /* QuantityMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuantityMath.swift; sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAA54 /* HealthRowDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthRowDetails.swift; sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAA56 /* TagSelectSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagSelectSection.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -96,6 +102,9 @@
 				AAAAAAAAAAAAAAAAAAAAAA46 /* SettingsView.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA49 /* CalendarView.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA50 /* MealPlanningCoordinator.swift */,
+				AAAAAAAAAAAAAAAAAAAAAA52 /* QuantityMath.swift */,
+				AAAAAAAAAAAAAAAAAAAAAA54 /* HealthRowDetails.swift */,
+				AAAAAAAAAAAAAAAAAAAAAA56 /* TagSelectSection.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA21 /* Assets.xcassets */,
 			);
 			path = HealthApp;
@@ -187,6 +196,9 @@
 				AAAAAAAAAAAAAAAAAAAAAA47 /* SettingsView.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA48 /* CalendarView.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA51 /* MealPlanningCoordinator.swift in Sources */,
+				AAAAAAAAAAAAAAAAAAAAAA53 /* QuantityMath.swift in Sources */,
+				AAAAAAAAAAAAAAAAAAAAAA55 /* HealthRowDetails.swift in Sources */,
+				AAAAAAAAAAAAAAAAAAAAAA57 /* TagSelectSection.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

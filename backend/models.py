@@ -8,19 +8,12 @@ from sqlmodel import SQLModel, Field
 
 
 class NutritionFields(BaseModel):
-    calories: str = ""
-    fat: str = ""
-    protein: str = ""
-    carbs: str = ""
-    fiber: str = ""
-
-
-class OptionalNutritionFields(BaseModel):
-    calories: Optional[str] = None
-    fat: Optional[str] = None
-    protein: Optional[str] = None
-    carbs: Optional[str] = None
-    fiber: Optional[str] = None
+    """The five macro fields. None means unknown/not entered (distinct from 0)."""
+    calories: Optional[float] = None
+    fat: Optional[float] = None
+    protein: Optional[float] = None
+    carbs: Optional[float] = None
+    fiber: Optional[float] = None
 
 
 class ComboItem(NutritionFields):
@@ -67,7 +60,7 @@ class HealthCreate(HealthBase):
     tags: List[str] = []
 
 
-class HealthUpdate(OptionalNutritionFields, SQLModel):
+class HealthUpdate(NutritionFields, SQLModel):
     """Body for PATCH /health/{id} — all fields optional."""
     title: Optional[str] = None
     category: Optional[str] = None

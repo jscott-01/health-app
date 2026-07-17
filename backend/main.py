@@ -105,22 +105,17 @@ class NutritionEstimateRequest(BaseModel):
 
 class NutritionResult(NutritionFields):
     name: str
-    net_carbs: str = ""
+    net_carbs: float | None = None
 
 class NutritionEstimateResponse(BaseModel):
     items: list[NutritionResult]
 
 
-def _compute_net_carbs(carbs: str, fiber: str) -> str:
+def _compute_net_carbs(carbs: float | None, fiber: float | None) -> float | None:
     """carbs minus fiber, clamped at 0. Computed here rather than asked of the AI."""
-    def _to_float(value: str) -> float:
-        try:
-            return float(value) if value else 0.0
-        except ValueError:
-            return 0.0
-
-    net = max(_to_float(carbs) - _to_float(fiber), 0.0)
-    return str(int(net)) if net == int(net) else str(net)
+    if carbs is None:
+        return None
+    return max(carbs - (fiber or 0.0), 0.0)
 
 
 def _parse_ai_json(message) -> dict | list:
@@ -136,38 +131,44 @@ def _parse_ai_json(message) -> dict | list:
         raise HTTPException(status_code=502, detail="AI returned an unparseable response")
 
 
-@app.post("/nutrition/estimate", response_model=NutritionEstimateResponse)
-def estimate_nutrition(payload: NutritionEstimateRequest):
+def _ask_claude(model: str, content, system: str | None = None) -> dict | list:
+    """Send a single user message to Claude and parse its JSON reply."""
     api_key = os.environ.get("ANTHROPIC_API_KEY")
     if not api_key:
         raise HTTPException(status_code=500, detail="ANTHROPIC_API_KEY not configured")
 
+    client = anthropic.Anthropic(api_key=api_key)
+    kwargs = {"system": system} if system else {}
+    message = client.messages.create(
+        model=model,
+        max_tokens=2048,
+        messages=[{"role": "user", "content": content}],
+        **kwargs,
+    )
+    return _parse_ai_json(message)
+
+
+@app.post("/nutrition/estimate", response_model=NutritionEstimateResponse)
+def estimate_nutrition(payload: NutritionEstimateRequest):
     items_text = "\n".join(
         f"- {item.name}, {item.quantity}" for item in payload.items
     )
 
-    client = anthropic.Anthropic(api_key=api_key)
-    message = client.messages.create(
+    parsed = _ask_claude(
         model="claude-sonnet-4-6",
-        max_tokens=2048,
-        messages=[{
-            "role": "user",
-            "content": (
-                "You are a nutrition expert. For each food item and quantity listed, "
-                "provide estimated nutritional values.\n\n"
-                f"Items:\n{items_text}\n\n"
-                "Respond with ONLY a JSON array in this exact format, no other text:\n"
-                '[{"name":"item name","calories":"123","fat":"10","protein":"20","carbs":"5","fiber":"2"}]\n\n'
-                "Rules:\n"
-                "- All numeric values as strings with no units\n"
-                "- Estimate based on typical nutritional data\n"
-                "- Preserve the exact item name from the input\n"
-                "- Return items in the same order as the input"
-            )
-        }]
+        content=(
+            "You are a nutrition expert. For each food item and quantity listed, "
+            "provide estimated nutritional values.\n\n"
+            f"Items:\n{items_text}\n\n"
+            "Respond with ONLY a JSON array in this exact format, no other text:\n"
+            '[{"name":"item name","calories":123,"fat":10,"protein":20,"carbs":5,"fiber":2}]\n\n'
+            "Rules:\n"
+            "- All nutrition values as JSON numbers with no units or quotes; use null if unknown\n"
+            "- Estimate based on typical nutritional data\n"
+            "- Preserve the exact item name from the input\n"
+            "- Return items in the same order as the input"
+        ),
     )
-
-    parsed = _parse_ai_json(message)
 
     results = []
     for item in parsed:
@@ -185,21 +186,20 @@ OPEN_FOOD_FACTS_URL = "https://world.openfoodfacts.org/api/v2/product/{code}.jso
 
 class BarcodeLookupResponse(BaseModel):
     title: str = ""
-    calories: str = ""
-    fat: str = ""
-    protein: str = ""
-    carbs: str = ""
-    fiber: str = ""
+    calories: float | None = None
+    fat: float | None = None
+    protein: float | None = None
+    carbs: float | None = None
+    fiber: float | None = None
     serving: str = ""
 
 
-def _nutriment_value(nutriments: dict, key: str) -> str:
+def _nutriment_value(nutriments: dict, key: str) -> float | None:
     value = nutriments.get(key)
-    if value is None:
-        return ""
-    if isinstance(value, float) and value == int(value):
-        return str(int(value))
-    return str(value)
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
 
 
 @app.get("/barcode/{code}", response_model=BarcodeLookupResponse)
@@ -350,10 +350,6 @@ class ComboGenerateResponse(BaseModel):
 
 @app.post("/combo/generate", response_model=ComboGenerateResponse)
 def generate_combo(payload: ComboGenerateRequest):
-    api_key = os.environ.get("ANTHROPIC_API_KEY")
-    if not api_key:
-        raise HTTPException(status_code=500, detail="ANTHROPIC_API_KEY not configured")
-
     use_sonnet = bool(payload.image_base64)
     url_content: str | None = None
     source_url = payload.url.strip() if payload.url else None
@@ -413,15 +409,7 @@ def generate_combo(payload: ComboGenerateRequest):
         })
     message_content.append({"type": "text", "text": user_text})
 
-    client = anthropic.Anthropic(api_key=api_key)
-    message = client.messages.create(
-        model=model,
-        max_tokens=2048,
-        system=system_prompt,
-        messages=[{"role": "user", "content": message_content}],
-    )
-
-    parsed = _parse_ai_json(message)
+    parsed = _ask_claude(model=model, content=message_content, system=system_prompt)
 
     try:
         combo_items = [ComboItem(**item) for item in parsed.get("combo_items", [])]
@@ -453,10 +441,6 @@ class ComboEditResponse(BaseModel):
 
 @app.post("/combo/edit", response_model=ComboEditResponse)
 def edit_combo(payload: ComboEditRequest):
-    api_key = os.environ.get("ANTHROPIC_API_KEY")
-    if not api_key:
-        raise HTTPException(status_code=500, detail="ANTHROPIC_API_KEY not configured")
-
     instruction = payload.edit_instruction.strip()
     if not instruction:
         raise HTTPException(status_code=400, detail="Edit instruction is required")
@@ -489,15 +473,7 @@ def edit_combo(payload: ComboEditRequest):
         f"Requested edit: {instruction}"
     )
 
-    client = anthropic.Anthropic(api_key=api_key)
-    message = client.messages.create(
-        model="claude-sonnet-4-6",
-        max_tokens=2048,
-        system=system_prompt,
-        messages=[{"role": "user", "content": user_text}],
-    )
-
-    parsed = _parse_ai_json(message)
+    parsed = _ask_claude(model="claude-sonnet-4-6", content=user_text, system=system_prompt)
 
     try:
         combo_items = [ComboItem(**item) for item in parsed.get("combo_items", [])]

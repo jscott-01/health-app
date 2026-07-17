@@ -82,13 +82,10 @@ struct DiscoverSaveOptions {
 }
 
 private func totalNutrition(for item: HealthItem) -> Nutrition {
-    let cal   = item.comboItems.compactMap { Double($0.calories) }.reduce(0, +)
-    let fat   = item.comboItems.compactMap { Double($0.fat) }.reduce(0, +)
-    let pro   = item.comboItems.compactMap { Double($0.protein) }.reduce(0, +)
-    let carb  = item.comboItems.compactMap { Double($0.carbs) }.reduce(0, +)
-    let fiber = item.comboItems.compactMap { Double($0.fiber) }.reduce(0, +)
-    let fmt: (Double) -> String = { $0 > 0 ? String(Int($0.rounded())) : "" }
-    return Nutrition(calories: fmt(cal), fat: fmt(fat), protein: fmt(pro), carbs: fmt(carb), fiber: fmt(fiber))
+    let totals = item.nutritionTotals
+    // Rounded to whole numbers: Discover cards are compact summaries.
+    let fmt: (Double) -> Double? = { $0 > 0 ? $0.rounded() : nil }
+    return Nutrition(calories: fmt(totals.calories), fat: fmt(totals.fat), protein: fmt(totals.protein), carbs: fmt(totals.carbs), fiber: fmt(totals.fiber))
 }
 
 struct DiscoverView: View {

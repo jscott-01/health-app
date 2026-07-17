@@ -2,11 +2,11 @@ import Foundation
 
 struct NutritionResult: Decodable {
     let name: String
-    let calories: String
-    let fat: String
-    let protein: String
-    let carbs: String
-    let fiber: String
+    let calories: Double?
+    let fat: Double?
+    let protein: Double?
+    let carbs: Double?
+    let fiber: Double?
 }
 
 struct NutritionEstimateResponse: Decodable {
@@ -64,11 +64,11 @@ struct ComboEditResponse: Decodable {
 
 struct BarcodeLookupResult: Decodable {
     let title: String
-    let calories: String
-    let fat: String
-    let protein: String
-    let carbs: String
-    let fiber: String
+    let calories: Double?
+    let fat: Double?
+    let protein: Double?
+    let carbs: Double?
+    let fiber: Double?
     let serving: String
 }
 

@@ -5,8 +5,16 @@ struct MealSlotKey: Hashable {
     let index: Int
 }
 
-/// One copied meal slot's contents, positioned relative to the top-left
-/// (earliest day, lowest index) cell of the copied selection.
+/// What the calendar's edit session is operating on. Copy/paste/clear act on
+/// whichever is focused: assigned meals or slot times, never both.
+enum CalendarEditFocus {
+    case meals, times
+}
+
+/// One copied slot's payload, positioned relative to the top-left (earliest
+/// day, lowest index) cell of the copied selection. Only the field matching
+/// the edit focus at copy time is populated; the clipboard is discarded when
+/// the focus switches, so a paste always matches its copy's focus.
 struct SlotClipboardCell {
     let dayOffset: Int
     let indexOffset: Int
@@ -40,8 +48,9 @@ final class MealPlanningCoordinator: ObservableObject {
     @Published var selectedFoodQuantities: [Int: Double] = [:]
     @Published var assignments: [MealSlotKey: [Int: Double]] = [:]
     @Published var slotTimes: [MealSlotKey: Date] = [:]
-    /// Copied slot contents awaiting paste. Kept across week navigation (and
-    /// edit-mode exits) so a pattern can be pasted into a different week.
+    /// Copied slot contents awaiting paste. Kept across week navigation so a
+    /// pattern can be pasted into a different week; discarded when the
+    /// calendar's edit session ends.
     @Published var slotClipboard: [SlotClipboardCell] = []
     /// The source slots of the current clipboard, marked in the grid with a
     /// dashed border until the first paste lands (or a new copy replaces them).
@@ -130,33 +139,35 @@ final class MealPlanningCoordinator: ObservableObject {
         selectedSlots.removeAll()
     }
 
-    /// Snapshots the selected slots' contents (foods and time), positioned
-    /// relative to the selection's top-left cell, then deselects so the paste
-    /// targets can be picked next. Empty selected slots are copied too — a
-    /// pasted pattern reproduces its gaps.
-    func copySelectedSlots() {
+    /// Snapshots the selected slots' focused payload (foods or times),
+    /// positioned relative to the selection's top-left cell, then deselects so
+    /// the paste targets can be picked next. Empty selected slots are copied
+    /// too — a pasted pattern reproduces its gaps.
+    func copySelectedSlots(focus: CalendarEditFocus) {
         guard let anchor = selectedSlots.min(by: { ($0.date, $0.index) < ($1.date, $1.index) }) else { return }
         slotClipboard = selectedSlots.map { key in
             SlotClipboardCell(
                 dayOffset: Calendar.current.dateComponents([.day], from: anchor.date, to: key.date).day ?? 0,
                 indexOffset: key.index - anchor.index,
-                foods: assignments[key] ?? [:],
-                time: slotTimes[key]
+                foods: focus == .meals ? (assignments[key] ?? [:]) : [:],
+                time: focus == .times ? slotTimes[key] : nil
             )
         }
         copiedSlots = selectedSlots
         selectedSlots.removeAll()
     }
 
-    /// Removes any assigned foods from the currently selected meal slots and
-    /// deselects them, but leaves the editing session active so more slots
-    /// can be selected (for clearing or assigning) right after.
-    func clearSelectedSlots() {
+    /// Removes the focused payload (assigned foods or slot times) from the
+    /// currently selected meal slots and deselects them, but leaves the
+    /// editing session active so more slots can be selected right after.
+    func clearSelectedSlots(focus: CalendarEditFocus) {
         guard !selectedSlots.isEmpty else { return }
         snapshotCalendarState()
         for slot in selectedSlots {
-            assignments.removeValue(forKey: slot)
-            slotTimes.removeValue(forKey: slot)
+            switch focus {
+            case .meals: assignments.removeValue(forKey: slot)
+            case .times: slotTimes.removeValue(forKey: slot)
+            }
         }
         selectedSlots.removeAll()
     }

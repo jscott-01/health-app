@@ -4,6 +4,11 @@ struct CalendarView: View {
     @EnvironmentObject private var coordinator: MealPlanningCoordinator
     @EnvironmentObject private var viewModel: HealthViewModel
     @AppStorage("netCarbsEnabled") private var netCarbsEnabled = true
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    /// Measured width of the calendar tab, used to stretch the grid to fill
+    /// wide screens (iPad). Zero until the first layout pass, during which
+    /// the phone-tuned base sizes apply.
+    @State private var availableWidth: CGFloat = 0
     @State private var currentWeekStart = CalendarView.startOfWeek(for: Date())
     @State private var showingMonthPicker = false
     /// True while edit mode was entered automatically for a Food-tab
@@ -34,6 +39,7 @@ struct CalendarView: View {
     }
 
     private func addSlotForAllDays() {
+        guard mealColumnCount < CalendarView.maxMealColumns else { return }
         coordinator.snapshotCalendarState()
         for date in weekDates {
             let key = Calendar.current.startOfDay(for: date)
@@ -203,14 +209,49 @@ struct CalendarView: View {
     }
 
     private let dayLabels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-    private let rowHeight: CGFloat = 76
+    private static let maxMealColumns = 10
     private let headerRowHeight: CGFloat = 32
-    private let labelColumnWidth: CGFloat = 38
     private let labelColumnLeadingPadding: CGFloat = 4
-    private let slotWidth: CGFloat = 63
     private let slotSpacing: CGFloat = 7
-    private let summaryColumnWidth: CGFloat = 72
     private let addRemoveColumnWidth: CGFloat = 30
+    private let baseSlotWidth: CGFloat = 63
+    private let baseSlotHeight: CGFloat = 59
+
+    /// Regular width (iPad, and landscape on the largest phones) gets larger
+    /// fonts to match the stretched grid cells.
+    private var isRegularWidth: Bool { horizontalSizeClass == .regular }
+
+    private var labelColumnWidth: CGFloat { isRegularWidth ? 46 : 38 }
+
+    private var summaryColumnWidth: CGFloat { isRegularWidth ? 96 : 72 }
+
+    /// Wide screens keep a raised floor so added columns only shrink so far
+    /// before the grid starts scrolling, rather than compressing all the way
+    /// down to phone-sized slots.
+    private var minSlotWidth: CGFloat { isRegularWidth ? 96 : baseSlotWidth }
+
+    /// Slots stretch so the grid fills the measured width on wide screens,
+    /// flooring at `minSlotWidth` — past that the grid scrolls horizontally.
+    /// The divisor never drops below four: removing columns leaves open space
+    /// rather than over-widening the remainder. Beyond four, slots shrink to
+    /// keep fitting until they hit the floor.
+    private var slotWidth: CGFloat {
+        let inset = labelColumnWidth + labelColumnLeadingPadding + 12
+        let available = availableWidth - inset - summaryColumnWidth
+        guard available > 0 else { return baseSlotWidth }
+        let columns = CGFloat(max(mealColumnCount, 4))
+        return max(minSlotWidth, ((available - columns * slotSpacing) / columns).rounded(.down))
+    }
+
+    /// Height keys off the floor width rather than the live slot width, so
+    /// adding columns (which narrows the slots) never changes the day-row
+    /// height: a constant ~74pt on wide screens, the 59pt base on phones.
+    private var slotHeight: CGFloat {
+        let scale = 1 + (minSlotWidth / baseSlotWidth - 1) * 0.5
+        return (baseSlotHeight * scale).rounded()
+    }
+
+    private var rowHeight: CGFloat { slotHeight + 17 }
 
     private var weekDates: [Date] {
         (0..<7).map { Calendar.current.date(byAdding: .day, value: $0, to: currentWeekStart)! }
@@ -279,20 +320,6 @@ struct CalendarView: View {
             } label: {
                 Image(systemName: "doc.on.clipboard")
                     .font(.system(size: 16))
-                    // Copied-cell count, styled like the slots' assigned-count
-                    // badge, so it's visible that the clipboard is loaded even
-                    // while paste waits on a target selection.
-                    .overlay(alignment: .topTrailing) {
-                        if !coordinator.slotClipboard.isEmpty {
-                            Text("\(coordinator.slotClipboard.count)")
-                                .font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .padding(3)
-                                .background(Circle().fill(Color.blue))
-                                .offset(x: 8, y: -8)
-                                .transition(.opacity)
-                        }
-                    }
             }
             .foregroundStyle(
                 coordinator.slotClipboard.isEmpty || coordinator.selectedSlots.isEmpty
@@ -336,8 +363,8 @@ struct CalendarView: View {
     }
 
     /// While editing, undo/redo sits beside the month label and
-    /// copy/paste/clear takes the right edge; otherwise undo/redo keeps the
-    /// right edge to itself.
+    /// copy/paste/clear takes the right edge; outside edit mode the bar is
+    /// just the month label.
     private var weekNavigationBar: some View {
         HStack {
             Text(monthLabel)
@@ -346,13 +373,11 @@ struct CalendarView: View {
                 undoRedoControls
                     .padding(.leading, 14)
                     .transition(.opacity)
-            }
-            Spacer()
-            if coordinator.isEditingCalendar {
+                Spacer()
                 editClipboardControls
                     .transition(.opacity)
             } else {
-                undoRedoControls
+                Spacer()
             }
         }
         .padding(.horizontal, 16)
@@ -363,14 +388,14 @@ struct CalendarView: View {
     private var mealHeaderRow: some View {
         HStack(spacing: slotSpacing) {
             Text("Nutrition")
-                .font(.caption)
+                .font(isRegularWidth ? .subheadline : .caption)
                 .fontWeight(.semibold)
                 .foregroundStyle(.secondary)
                 .frame(width: summaryColumnWidth, alignment: .center)
             ForEach(0..<mealColumnCount, id: \.self) { index in
                 HStack(spacing: 3) {
                     Text("Meal \(index + 1)")
-                        .font(.caption)
+                        .font(isRegularWidth ? .subheadline : .caption)
                         .fontWeight(.semibold)
                         .foregroundStyle(Color.secondary)
                     if coordinator.isEditingCalendar {
@@ -403,13 +428,15 @@ struct CalendarView: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    Button {
-                        addSlotForAllDays()
-                    } label: {
-                        Image(systemName: "plus.circle.fill")
-                            .foregroundStyle(.blue)
+                    if mealColumnCount < CalendarView.maxMealColumns {
+                        Button {
+                            addSlotForAllDays()
+                        } label: {
+                            Image(systemName: "plus.circle.fill")
+                                .foregroundStyle(.blue)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
                 .padding(.leading, 8)
                 .padding(.trailing, 8)
@@ -546,7 +573,8 @@ struct CalendarView: View {
                                     date: weekDates[index],
                                     selectionState: coordinator.isEditingCalendar
                                         ? selectionState(for: daySlotKeys(weekDates[index]))
-                                        : nil
+                                        : nil,
+                                    isRegularWidth: isRegularWidth
                                 )
                                 .frame(width: labelColumnWidth, height: rowHeight)
                                 .contentShape(Rectangle())
@@ -576,7 +604,9 @@ struct CalendarView: View {
                                             protein: totals.protein,
                                             carbs: totals.carbs,
                                             netCarbsEnabled: netCarbsEnabled,
-                                            width: summaryColumnWidth
+                                            width: summaryColumnWidth,
+                                            height: slotHeight,
+                                            isRegularWidth: isRegularWidth
                                         )
                                         .contentShape(Rectangle())
                                         .onTapGesture {
@@ -589,7 +619,10 @@ struct CalendarView: View {
                                                 isSelected: isSlotSelected(for: weekDates[index], index: slotIndex),
                                                 isCopied: isSlotCopied(for: weekDates[index], index: slotIndex),
                                                 assignedCount: assignedCount(for: weekDates[index], index: slotIndex),
-                                                assignedTime: assignedTime(for: weekDates[index], index: slotIndex)
+                                                assignedTime: assignedTime(for: weekDates[index], index: slotIndex),
+                                                width: slotWidth,
+                                                height: slotHeight,
+                                                isRegularWidth: isRegularWidth
                                             )
                                             .onTapGesture {
                                                 guard isSelectionEnabled else { return }
@@ -613,6 +646,11 @@ struct CalendarView: View {
                     case .times: editTimeBar
                     }
                 }
+            }
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.width
+            } action: { width in
+                availableWidth = width
             }
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
@@ -737,6 +775,7 @@ private struct DayLabel: View {
     /// Non-nil while editing: shows the row's group-selection circle beneath
     /// the day number.
     var selectionState: GroupSelectionState? = nil
+    var isRegularWidth: Bool = false
 
     private var isToday: Bool { Calendar.current.isDateInToday(date) }
 
@@ -749,14 +788,14 @@ private struct DayLabel: View {
     var body: some View {
         VStack(spacing: 4) {
             Text(text)
-                .font(.caption)
+                .font(isRegularWidth ? .subheadline : .caption)
                 .fontWeight(.semibold)
                 .foregroundStyle(isToday ? Color.blue : .secondary)
             Text(dayNumber)
-                .font(.subheadline)
+                .font(isRegularWidth ? .body : .subheadline)
                 .fontWeight(.semibold)
                 .foregroundStyle(isToday ? .white : .primary)
-                .frame(width: 26, height: 26)
+                .frame(width: isRegularWidth ? 30 : 26, height: isRegularWidth ? 30 : 26)
                 .background(isToday ? Color.blue : Color.clear)
                 .clipShape(Circle())
             if let selectionState {
@@ -792,8 +831,8 @@ private struct GroupSelectIndicator: View {
     }
 }
 
-/// Per-day macro summary shown to the left of a day's meal slots, sized to fit
-/// the same vertical space as a single meal slot (MealSlotView's 59pt height).
+/// Per-day macro summary shown to the left of a day's meal slots, sized to
+/// fill the same vertical space as a single meal slot.
 private struct DayTotalsView: View {
     let calories: Int
     let fat: Int
@@ -801,15 +840,17 @@ private struct DayTotalsView: View {
     let carbs: Int
     let netCarbsEnabled: Bool
     let width: CGFloat
+    var height: CGFloat = 59
+    var isRegularWidth: Bool = false
 
     private var carbLabel: String { netCarbsEnabled ? "Net Carb" : "Carb" }
 
     private func stat(_ value: Int, _ label: String) -> some View {
         VStack(spacing: 0) {
             Text(String(value))
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: isRegularWidth ? 13 : 10, weight: .semibold))
             Text(label)
-                .font(.system(size: 8))
+                .font(.system(size: isRegularWidth ? 10 : 8))
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
@@ -828,7 +869,7 @@ private struct DayTotalsView: View {
                 stat(carbs, carbLabel)
             }
         }
-        .frame(width: width, height: 59, alignment: .center)
+        .frame(width: width, height: height, alignment: .center)
     }
 }
 
@@ -838,6 +879,10 @@ private struct MealSlotView: View {
     var isCopied: Bool = false
     var assignedCount: Int = 0
     var assignedTime: Date? = nil
+    var width: CGFloat = 63
+    var height: CGFloat = 59
+    /// Larger fonts on iPad-width screens, where the cells themselves grow.
+    var isRegularWidth: Bool = false
 
     private var isAssigned: Bool { assignedCount > 0 }
 
@@ -850,12 +895,12 @@ private struct MealSlotView: View {
     var body: some View {
         RoundedRectangle(cornerRadius: 10)
             .fill(isAssigned ? Color.blue.opacity(0.12) : Color(.secondarySystemBackground))
-            .frame(width: 63, height: 59)
+            .frame(width: width, height: height)
             .overlay(alignment: .bottom) {
                 Group {
                     if let assignedTime {
                         Text(Self.timeFormatter.string(from: assignedTime))
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: isRegularWidth ? 13 : 11, weight: .semibold))
                             .minimumScaleFactor(0.7)
                             .lineLimit(1)
                             .padding(.bottom, 5)
@@ -879,7 +924,7 @@ private struct MealSlotView: View {
             .overlay(alignment: .topTrailing) {
                 if isSelectable {
                     Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 14))
+                        .font(.system(size: isRegularWidth ? 16 : 14))
                         .foregroundStyle(isSelected ? Color.blue : Color.secondary.opacity(0.5))
                         .background(Circle().fill(Color(.systemBackground)))
                         .offset(x: 4, y: -4)
@@ -888,7 +933,7 @@ private struct MealSlotView: View {
             .overlay {
                 if assignedCount > 1 {
                     Text("\(assignedCount)")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: isRegularWidth ? 12 : 10, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(4)
                         .background(Circle().fill(Color.blue))

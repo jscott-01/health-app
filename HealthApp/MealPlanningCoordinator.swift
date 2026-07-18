@@ -1,6 +1,7 @@
 import Foundation
 
-struct MealSlotKey: Hashable {
+/// Codable so a slot can ride a drag-and-drop payload in the calendar grid.
+struct MealSlotKey: Hashable, Codable {
     let date: Date
     let index: Int
 }

@@ -1,4 +1,14 @@
 import SwiftUI
+import UniformTypeIdentifiers
+
+/// Drag payload for moving a slot's assigned foods within the week grid.
+private struct DraggedMealSlot: Codable, Transferable {
+    let key: MealSlotKey
+
+    static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(contentType: .json)
+    }
+}
 
 struct CalendarView: View {
     @EnvironmentObject private var coordinator: MealPlanningCoordinator
@@ -18,6 +28,8 @@ struct CalendarView: View {
     @State private var editHour = 12
     @State private var editIsPM = false
     @State private var editMinuteIsHalfPast = false
+    /// The slot currently hovered by a drag, highlighted as the drop target.
+    @State private var dragTargetSlot: MealSlotKey?
 
     private var editTime: Date {
         let calendar = Calendar.current
@@ -61,6 +73,69 @@ struct CalendarView: View {
 
     private func toggleSlotSelection(for date: Date, index: Int) {
         coordinator.toggleSlot(MealSlotKey(date: Calendar.current.startOfDay(for: date), index: index))
+    }
+
+    /// Swaps the two slots' assigned foods (a swap so a mis-drop never
+    /// destroys the target's contents). Slot times deliberately stay put —
+    /// "Meal 2 at 12:30" is a property of the position, not of the food.
+    @discardableResult
+    private func moveSlotFoods(from source: MealSlotKey, to target: MealSlotKey) -> Bool {
+        guard source != target,
+              coordinator.assignments[source] != nil || coordinator.assignments[target] != nil
+        else { return false }
+        coordinator.snapshotCalendarState()
+        withAnimation {
+            let sourceFoods = coordinator.assignments[source]
+            coordinator.assignments[source] = coordinator.assignments[target]
+            coordinator.assignments[target] = sourceFoods
+        }
+        return true
+    }
+
+    private func slotDropDestination(_ view: some View, key: MealSlotKey) -> some View {
+        view.dropDestination(for: DraggedMealSlot.self) { items, _ in
+            guard let dragged = items.first else { return false }
+            return moveSlotFoods(from: dragged.key, to: key)
+        } isTargeted: { targeted in
+            if targeted {
+                dragTargetSlot = key
+            } else if dragTargetSlot == key {
+                dragTargetSlot = nil
+            }
+        }
+    }
+
+    /// One grid cell. While editing, every slot accepts drops and slots with
+    /// assigned foods can be picked up (dragging an empty slot has nothing to
+    /// say); outside edit mode the grid stays inert for drag-and-drop.
+    @ViewBuilder
+    private func slotCell(for date: Date, index slotIndex: Int) -> some View {
+        let key = MealSlotKey(date: Calendar.current.startOfDay(for: date), index: slotIndex)
+        let cell = MealSlotView(
+            isSelectable: isSelectionEnabled,
+            isSelected: isSlotSelected(for: date, index: slotIndex),
+            isCopied: isSlotCopied(for: date, index: slotIndex),
+            assignedCount: assignedCount(for: date, index: slotIndex),
+            assignedTime: assignedTime(for: date, index: slotIndex),
+            width: slotWidth,
+            height: slotHeight,
+            isRegularWidth: isRegularWidth,
+            isDropTargeted: dragTargetSlot == key
+        )
+        .onTapGesture {
+            guard isSelectionEnabled else { return }
+            toggleSlotSelection(for: date, index: slotIndex)
+        }
+
+        if coordinator.isEditingCalendar {
+            if assignedCount(for: date, index: slotIndex) > 0 {
+                slotDropDestination(cell.draggable(DraggedMealSlot(key: key)), key: key)
+            } else {
+                slotDropDestination(cell, key: key)
+            }
+        } else {
+            cell
+        }
     }
 
     /// Slots can be checkbox-selected while editing, or while a recording flow
@@ -614,20 +689,7 @@ struct CalendarView: View {
                                             coordinator.toggleGroup(daySlotKeys(weekDates[index]))
                                         }
                                         ForEach(0..<slotCount(for: weekDates[index]), id: \.self) { slotIndex in
-                                            MealSlotView(
-                                                isSelectable: isSelectionEnabled,
-                                                isSelected: isSlotSelected(for: weekDates[index], index: slotIndex),
-                                                isCopied: isSlotCopied(for: weekDates[index], index: slotIndex),
-                                                assignedCount: assignedCount(for: weekDates[index], index: slotIndex),
-                                                assignedTime: assignedTime(for: weekDates[index], index: slotIndex),
-                                                width: slotWidth,
-                                                height: slotHeight,
-                                                isRegularWidth: isRegularWidth
-                                            )
-                                            .onTapGesture {
-                                                guard isSelectionEnabled else { return }
-                                                toggleSlotSelection(for: weekDates[index], index: slotIndex)
-                                            }
+                                            slotCell(for: weekDates[index], index: slotIndex)
                                         }
                                     }
                                     .padding(.leading, 0)
@@ -883,6 +945,8 @@ private struct MealSlotView: View {
     var height: CGFloat = 59
     /// Larger fonts on iPad-width screens, where the cells themselves grow.
     var isRegularWidth: Bool = false
+    /// True while a dragged slot hovers here, ready to drop.
+    var isDropTargeted: Bool = false
 
     private var isAssigned: Bool { assignedCount > 0 }
 
@@ -921,6 +985,13 @@ private struct MealSlotView: View {
                     .strokeBorder(Color.blue, lineWidth: 2)
                     .opacity(isSelected ? 1 : 0)
             )
+            .overlay {
+                if isDropTargeted {
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(Color.blue, lineWidth: 2)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(Color.blue.opacity(0.08)))
+                }
+            }
             .overlay(alignment: .topTrailing) {
                 if isSelectable {
                     Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")

@@ -27,6 +27,12 @@ uvicorn main:app --reload --host 0.0.0.0 --port 8000
 | GET    | `/healths/{id}`  | Get one health           |
 | PATCH  | `/healths/{id}`  | Update title / is_done |
 | DELETE | `/healths/{id}`  | Delete a health          |
+| GET    | `/calendar?start&end` | Meal-plan slots/day counts in `[start, end)` (dates `YYYY-MM-DD`) |
+| PUT    | `/calendar`      | Replace the `[start, end)` range with the payload's slots/day counts |
+
+The calendar API is deliberately windowed: the app only ever fetches and saves
+the visible week plus a small buffer, never full history, so both tables are
+indexed on `date`.
 
 ### Example
 

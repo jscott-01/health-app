@@ -36,11 +36,15 @@ struct ComboGenerateView: View {
                         .textInputAutocapitalization(.never)
                 }
 
-                Section("Recipe URL (optional)") {
+                Section {
                     TextField("https://", text: $recipeURL)
                         .keyboardType(.URL)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
+                } header: {
+                    Text("Recipe URL (optional)")
+                } footer: {
+                    Text("A recipe site, or a video link (YouTube, TikTok, Instagram) — the recipe is read from the captions and description.")
                 }
 
                 Section {

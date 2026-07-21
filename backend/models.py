@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from pydantic import BaseModel
 from sqlalchemy import Column
@@ -87,3 +87,66 @@ class HealthRead(HealthBase):
     instructions: List[str] = []
     links: List[ItemLink] = []
     tags: List[str] = []
+
+
+# ── Meal-plan calendar ────────────────────────────────────────────────────────
+#
+# Dates are "YYYY-MM-DD" strings and times "HH:MM" strings throughout — the
+# calendar is a local-day grid, so storing wall-clock strings sidesteps the
+# SQLite timezone-stripping issue that bit `created_at`. ISO date strings
+# compare lexicographically, so indexed range queries work directly.
+
+
+class CalendarSlot(SQLModel, table=True):
+    """One meal slot that has content: assigned foods and/or a time.
+    Empty slots are not stored. `foods` maps health id → quantity."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    date: str = Field(index=True)
+    slot_index: int
+    time: Optional[str] = None
+    foods: dict = Field(default={}, sa_column=Column(JSON))
+
+
+class CalendarDay(SQLModel, table=True):
+    """Per-day meal-slot count, stored only for days the user has changed
+    from the app-side default of 4."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    date: str = Field(index=True)
+    slot_count: int = 4
+
+
+# ── AI usage tracking ─────────────────────────────────────────────────────────
+
+
+class AIUsage(SQLModel, table=True):
+    """Per-client daily counter for AI endpoint calls, backing the daily rate
+    limit. Persistent (unlike the in-memory burst window) so restarting the
+    server doesn't reset anyone's quota. date is a UTC "YYYY-MM-DD" string."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    client_id: str = Field(index=True)
+    date: str = Field(index=True)
+    count: int = 0
+
+
+class CalendarSlotData(BaseModel):
+    date: str
+    slot_index: int
+    time: Optional[str] = None
+    foods: Dict[int, float] = {}
+
+
+class CalendarDayCount(BaseModel):
+    date: str
+    slot_count: int
+
+
+class CalendarWindow(BaseModel):
+    """Response for GET /calendar: every stored slot/day in [start, end)."""
+    slots: List[CalendarSlotData] = []
+    day_counts: List[CalendarDayCount] = []
+
+
+class CalendarWindowUpdate(CalendarWindow):
+    """Body for PUT /calendar: replaces the [start, end) range wholesale."""
+    start: str
+    end: str

@@ -3,20 +3,41 @@ import json
 import os
 import re
 import socket
+import time
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
-from urllib.parse import urlparse
+from datetime import datetime, timezone
+from urllib.parse import parse_qs, urlparse
 
 import anthropic
 import httpx
 import trafilatura
+import yt_dlp
+from youtube_transcript_api import YouTubeTranscriptApi
+from youtube_transcript_api._errors import NoTranscriptFound
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from sqlmodel import Session, select
+from sqlmodel import Session, delete, select
 
 from database import get_session, init_db
-from models import ComboItem, Health, HealthCreate, HealthRead, HealthUpdate, ItemLink, NutritionFields
+from models import (
+    AIUsage,
+    CalendarDay,
+    CalendarDayCount,
+    CalendarSlot,
+    CalendarSlotData,
+    CalendarWindow,
+    CalendarWindowUpdate,
+    ComboItem,
+    Health,
+    HealthCreate,
+    HealthRead,
+    HealthUpdate,
+    ItemLink,
+    NutritionFields,
+)
 
 load_dotenv()
 
@@ -94,6 +115,127 @@ def delete_health(health_id: int, session: Session = Depends(get_session)):
     session.commit()
 
 
+# ── Meal-plan calendar ────────────────────────────────────────────────────────
+
+DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _validate_calendar_range(start: str, end: str) -> None:
+    if not (DATE_PATTERN.match(start) and DATE_PATTERN.match(end)):
+        raise HTTPException(status_code=400, detail="Dates must be YYYY-MM-DD")
+    if start >= end:
+        raise HTTPException(status_code=400, detail="start must be before end")
+
+
+@app.get("/calendar", response_model=CalendarWindow)
+def get_calendar(start: str, end: str, session: Session = Depends(get_session)):
+    """All stored calendar state in [start, end). The client windows its
+    fetches to the visible week plus a buffer — never the full history."""
+    _validate_calendar_range(start, end)
+    slots = session.exec(
+        select(CalendarSlot).where(CalendarSlot.date >= start, CalendarSlot.date < end)
+    ).all()
+    days = session.exec(
+        select(CalendarDay).where(CalendarDay.date >= start, CalendarDay.date < end)
+    ).all()
+    return CalendarWindow(
+        slots=[
+            CalendarSlotData(date=s.date, slot_index=s.slot_index, time=s.time, foods=s.foods)
+            for s in slots
+        ],
+        day_counts=[CalendarDayCount(date=d.date, slot_count=d.slot_count) for d in days],
+    )
+
+
+@app.put("/calendar", status_code=204)
+def put_calendar(payload: CalendarWindowUpdate, session: Session = Depends(get_session)):
+    """Replace the [start, end) range wholesale with the payload's rows.
+    Idempotent, so the client can blindly re-save its window after any edit
+    (including undo/redo) without tracking per-row diffs. Payload rows outside
+    the declared range are dropped rather than duplicating rows the delete
+    didn't cover."""
+    _validate_calendar_range(payload.start, payload.end)
+    session.exec(delete(CalendarSlot).where(
+        CalendarSlot.date >= payload.start, CalendarSlot.date < payload.end
+    ))
+    session.exec(delete(CalendarDay).where(
+        CalendarDay.date >= payload.start, CalendarDay.date < payload.end
+    ))
+    for slot in payload.slots:
+        if not (payload.start <= slot.date < payload.end):
+            continue
+        if not slot.foods and slot.time is None:
+            continue
+        session.add(CalendarSlot(
+            date=slot.date,
+            slot_index=slot.slot_index,
+            time=slot.time,
+            foods={str(food_id): quantity for food_id, quantity in slot.foods.items()},
+        ))
+    for day in payload.day_counts:
+        if not (payload.start <= day.date < payload.end):
+            continue
+        session.add(CalendarDay(date=day.date, slot_count=day.slot_count))
+    session.commit()
+
+
+# ── AI rate limiting ──────────────────────────────────────────────────────────
+#
+# Two layers, both keyed per client (the app's X-Client-ID header, falling
+# back to IP), protecting the prepaid API credits from bugs and abuse:
+# a short in-memory burst window, and a persistent daily cap in SQLite.
+# Blocked requests never reach the Anthropic API. When real user accounts
+# exist, only _client_id needs to change.
+
+AI_BURST_LIMIT = int(os.environ.get("AI_BURST_LIMIT", "10"))    # per minute
+AI_DAILY_LIMIT = int(os.environ.get("AI_DAILY_LIMIT", "100"))   # per UTC day
+
+# Recent call timestamps per client (monotonic seconds). In-memory is fine
+# here: a restart forgiving the last minute's burst count is harmless — the
+# daily cap in the DB is the layer that must survive restarts.
+_recent_ai_calls: dict[str, deque] = defaultdict(deque)
+
+
+def _client_id(request: Request) -> str:
+    if header := request.headers.get("x-client-id"):
+        return header[:64]
+    return request.client.host if request.client else "unknown"
+
+
+def enforce_ai_rate_limit(request: Request, session: Session = Depends(get_session)) -> None:
+    """FastAPI dependency for the AI endpoints. Counts attempts (not
+    successes), so hammering a failing endpoint still burns quota."""
+    client = _client_id(request)
+
+    now = time.monotonic()
+    window = _recent_ai_calls[client]
+    while window and now - window[0] > 60:
+        window.popleft()
+    if len(window) >= AI_BURST_LIMIT:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many AI requests at once — wait a minute and try again.",
+        )
+
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    usage = session.exec(
+        select(AIUsage).where(AIUsage.client_id == client, AIUsage.date == today)
+    ).first()
+    if usage and usage.count >= AI_DAILY_LIMIT:
+        raise HTTPException(
+            status_code=429,
+            detail=f"You've reached today's AI limit ({AI_DAILY_LIMIT} requests). "
+            "It resets at midnight UTC.",
+        )
+    if usage:
+        usage.count += 1
+    else:
+        usage = AIUsage(client_id=client, date=today, count=1)
+    session.add(usage)
+    session.commit()
+    window.append(now)
+
+
 # ── Nutrition estimation ──────────────────────────────────────────────────────
 
 class NutritionInput(BaseModel):
@@ -132,23 +274,57 @@ def _parse_ai_json(message) -> dict | list:
 
 
 def _ask_claude(model: str, content, system: str | None = None) -> dict | list:
-    """Send a single user message to Claude and parse its JSON reply."""
+    """Send a single user message to Claude and parse its JSON reply.
+    API failures are mapped to friendly HTTP errors (most specific first —
+    BadRequest/RateLimit are subclasses of APIStatusError) so the app shows a
+    useful message instead of a bare 500. Exhausted prepaid credits surface as
+    a 400 whose message mentions the credit balance."""
     api_key = os.environ.get("ANTHROPIC_API_KEY")
     if not api_key:
         raise HTTPException(status_code=500, detail="ANTHROPIC_API_KEY not configured")
 
     client = anthropic.Anthropic(api_key=api_key)
     kwargs = {"system": system} if system else {}
-    message = client.messages.create(
-        model=model,
-        max_tokens=2048,
-        messages=[{"role": "user", "content": content}],
-        **kwargs,
-    )
+    try:
+        message = client.messages.create(
+            model=model,
+            max_tokens=2048,
+            messages=[{"role": "user", "content": content}],
+            **kwargs,
+        )
+    except anthropic.AuthenticationError:
+        raise HTTPException(status_code=500, detail="The AI API key is invalid or revoked.")
+    except anthropic.BadRequestError as e:
+        if "credit balance" in str(e).lower():
+            raise HTTPException(
+                status_code=503,
+                detail="AI features are temporarily unavailable — the app is out of "
+                "AI credits. Everything else still works.",
+            )
+        raise HTTPException(status_code=502, detail=f"The AI rejected the request: {e.message}")
+    except anthropic.RateLimitError:
+        raise HTTPException(
+            status_code=503,
+            detail="The AI is handling too many requests right now. Try again in a minute.",
+        )
+    except anthropic.APIStatusError:
+        raise HTTPException(
+            status_code=503,
+            detail="The AI service is temporarily unavailable. Try again in a few minutes.",
+        )
+    except anthropic.APIConnectionError:
+        raise HTTPException(
+            status_code=502,
+            detail="Couldn't reach the AI service. Check the server's internet connection.",
+        )
     return _parse_ai_json(message)
 
 
-@app.post("/nutrition/estimate", response_model=NutritionEstimateResponse)
+@app.post(
+    "/nutrition/estimate",
+    response_model=NutritionEstimateResponse,
+    dependencies=[Depends(enforce_ai_rate_limit)],
+)
 def estimate_nutrition(payload: NutritionEstimateRequest):
     items_text = "\n".join(
         f"- {item.name}, {item.quantity}" for item in payload.items
@@ -298,8 +474,174 @@ def _extract_recipe_jsonld(html: str) -> dict | None:
     return None
 
 
+# ── Video transcript extraction ───────────────────────────────────────────────
+
+YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
+# Handled via yt-dlp metadata (caption text + subtitle track when present).
+VIDEO_PAGE_HOSTS = {"tiktok.com", "instagram.com"}
+UNSUPPORTED_VIDEO_HOSTS = {"vimeo.com", "facebook.com"}
+
+
+def _youtube_video_id(url: str) -> str | None:
+    """Extract the video ID from a YouTube URL, or None if it isn't one."""
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    segments = [s for s in parsed.path.split("/") if s]
+    if host == "youtu.be":
+        return segments[0] if segments else None
+    if host in YOUTUBE_HOSTS:
+        if parsed.path == "/watch":
+            return parse_qs(parsed.query).get("v", [None])[0]
+        if len(segments) == 2 and segments[0] in ("shorts", "live", "embed"):
+            return segments[1]
+    return None
+
+
+def _host_matches(url: str, hosts: set[str]) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return any(host == h or host.endswith("." + h) for h in hosts)
+
+
+def _fetch_youtube_transcript(video_id: str) -> str:
+    """The video's caption track joined into plain text. Prefers English but
+    takes whatever language is available — the AI extraction step handles the
+    rest. Spoken transcripts are always messy free-form text, so callers route
+    them to Sonnet like any other unstructured content."""
+    api = YouTubeTranscriptApi()
+    try:
+        transcripts = api.list(video_id)
+        try:
+            transcript = transcripts.find_transcript(["en"])
+        except NoTranscriptFound:
+            transcript = next(iter(transcripts))
+    except StopIteration:
+        raise HTTPException(
+            status_code=400,
+            detail="This video has no captions to read the recipe from. "
+            "Try pasting the recipe into the description field instead.",
+        )
+    except Exception:
+        raise HTTPException(
+            status_code=400,
+            detail="Couldn't get this video's transcript (it may have captions "
+            "disabled, be private, or be unavailable). Try pasting the recipe "
+            "into the description field instead.",
+        )
+    text = " ".join(snippet.text for snippet in transcript.fetch()).strip()
+    if not text:
+        raise HTTPException(
+            status_code=400,
+            detail="This video's captions are empty. "
+            "Try pasting the recipe into the description field instead.",
+        )
+    return text[:8000]
+
+
+def _vtt_to_text(vtt: str) -> str:
+    """Plain text from a WebVTT subtitle file: drops headers, cue numbers,
+    timestamps, and inline tags, and collapses the repeated lines that rolling
+    captions produce."""
+    lines: list[str] = []
+    for line in vtt.splitlines():
+        line = line.strip()
+        if (
+            not line
+            or "-->" in line
+            or line.isdigit()
+            or line.startswith(("WEBVTT", "NOTE", "STYLE", "Kind:", "Language:"))
+        ):
+            continue
+        line = re.sub(r"<[^>]+>", "", line).strip()
+        if line and (not lines or line != lines[-1]):
+            lines.append(line)
+    return " ".join(lines)
+
+
+def _fetch_video_subtitle_text(info: dict) -> str:
+    """Downloads and parses the best subtitle track from a yt-dlp info dict,
+    or returns "". Prefers uploaded subtitles over auto-generated, English over
+    other languages, and VTT over other formats."""
+    for source in ("subtitles", "automatic_captions"):
+        tracks = info.get(source) or {}
+        for lang in sorted(tracks, key=lambda l: not l.lower().startswith("en")):
+            formats = tracks[lang]
+            fmt = next((f for f in formats if f.get("ext") == "vtt"), None) or (
+                formats[0] if formats else None
+            )
+            if not fmt or not fmt.get("url"):
+                continue
+            try:
+                with httpx.Client(timeout=10.0, follow_redirects=True) as client:
+                    response = client.get(fmt["url"])
+                    response.raise_for_status()
+            except httpx.HTTPError:
+                continue
+            text = _vtt_to_text(response.text)
+            if text:
+                return text
+    return ""
+
+
+def _fetch_video_page_content(url: str) -> str:
+    """TikTok/Instagram: no public caption API, so pull the post's metadata via
+    yt-dlp — the caption/description text (where recipes usually live on these
+    platforms) plus the spoken subtitle track when one exists."""
+    options = {
+        "skip_download": True,
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "socket_timeout": 10,
+    }
+    try:
+        with yt_dlp.YoutubeDL(options) as ydl:
+            info = ydl.extract_info(url, download=False)
+    except yt_dlp.utils.DownloadError:
+        raise HTTPException(
+            status_code=400,
+            detail="Couldn't read this video — it may be private, deleted, or "
+            "the platform may require a login to view it. Try pasting the "
+            "recipe into the description field instead.",
+        )
+    # Some URL forms resolve to a single-entry playlist wrapper.
+    if info.get("entries"):
+        info = info["entries"][0] or {}
+
+    title = (info.get("title") or "").strip()
+    description = (info.get("description") or "").strip()
+    transcript = _fetch_video_subtitle_text(info)
+    # A bare title isn't enough to extract a recipe from.
+    if not description and not transcript:
+        raise HTTPException(
+            status_code=400,
+            detail="This video has no caption text or transcript to read the "
+            "recipe from. Try pasting the recipe into the description field instead.",
+        )
+    parts = []
+    if title:
+        parts.append(f"Video title: {title}")
+    if description:
+        parts.append(f"Video post text:\n{description}")
+    if transcript:
+        parts.append(f"Video transcript:\n{transcript}")
+    return "\n\n".join(parts)[:8000]
+
+
 def _fetch_url_content(url: str) -> tuple[str, bool]:
-    """Fetch URL and extract recipe content. Returns (content, is_structured_jsonld)."""
+    """Fetch URL and extract recipe content. Returns (content, is_structured_jsonld).
+    Video links are read via captions/transcripts rather than the page HTML
+    (which is a script shell with nothing to extract)."""
+    video_id = _youtube_video_id(url)
+    if video_id:
+        return f"Video transcript:\n{_fetch_youtube_transcript(video_id)}", False
+    if _host_matches(url, VIDEO_PAGE_HOSTS):
+        return _fetch_video_page_content(url), False
+    if _host_matches(url, UNSUPPORTED_VIDEO_HOSTS):
+        raise HTTPException(
+            status_code=400,
+            detail="Video links are supported for YouTube, TikTok, and Instagram. "
+            "For other platforms, paste the recipe into the description field instead.",
+        )
     _validate_url_safety(url)
     try:
         with httpx.Client(
@@ -348,7 +690,11 @@ class ComboGenerateResponse(BaseModel):
     links: list[ItemLink]
 
 
-@app.post("/combo/generate", response_model=ComboGenerateResponse)
+@app.post(
+    "/combo/generate",
+    response_model=ComboGenerateResponse,
+    dependencies=[Depends(enforce_ai_rate_limit)],
+)
 def generate_combo(payload: ComboGenerateRequest):
     use_sonnet = bool(payload.image_base64)
     url_content: str | None = None
@@ -374,9 +720,13 @@ def generate_combo(payload: ComboGenerateRequest):
     if source_url and not payload.yield_amount.strip():
         # A recipe source was given and the user didn't ask for a different yield —
         # follow the source's own quantities/servings exactly rather than scaling down.
+        # For video transcripts, spoken quantities ("a cup or so of flour") are
+        # normalized by the extraction rule below rather than copied verbatim.
         quantity_rule = (
             "- Use the ingredient quantities and yield exactly as given in the recipe source — "
-            "do not scale or convert them to a single serving"
+            "do not scale or convert them to a single serving\n"
+            "- If the source is a spoken video transcript, convert casual spoken amounts to "
+            "standard measurements (e.g. \"a couple tablespoons or so\" → \"2 tbsp\")"
         )
     else:
         quantity_rule = (
@@ -439,7 +789,11 @@ class ComboEditResponse(BaseModel):
     instructions: list[str]
 
 
-@app.post("/combo/edit", response_model=ComboEditResponse)
+@app.post(
+    "/combo/edit",
+    response_model=ComboEditResponse,
+    dependencies=[Depends(enforce_ai_rate_limit)],
+)
 def edit_combo(payload: ComboEditRequest):
     instruction = payload.edit_instruction.strip()
     if not instruction:

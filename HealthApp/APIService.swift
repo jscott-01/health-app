@@ -62,6 +62,55 @@ struct ComboEditResponse: Decodable {
     }
 }
 
+/// One stored meal slot. Dates are "yyyy-MM-dd" and times "HH:mm" strings —
+/// the calendar is a local-day grid, so wall-clock strings avoid the SQLite
+/// timezone round-trip problem the custom date decoder exists to patch.
+struct CalendarSlotDTO: Codable {
+    let date: String
+    let slotIndex: Int
+    let time: String?
+    let foods: [Int: Double]
+
+    enum CodingKeys: String, CodingKey {
+        case date, time, foods
+        case slotIndex = "slot_index"
+    }
+}
+
+struct CalendarDayCountDTO: Codable {
+    let date: String
+    let slotCount: Int
+
+    enum CodingKeys: String, CodingKey {
+        case date
+        case slotCount = "slot_count"
+    }
+}
+
+struct CalendarWindowDTO: Decodable {
+    let slots: [CalendarSlotDTO]
+    let dayCounts: [CalendarDayCountDTO]
+
+    enum CodingKeys: String, CodingKey {
+        case slots
+        case dayCounts = "day_counts"
+    }
+}
+
+/// Body for PUT /calendar: the server replaces everything in [start, end)
+/// with these rows.
+struct CalendarWindowUpdate: Encodable {
+    let start: String
+    let end: String
+    let slots: [CalendarSlotDTO]
+    let dayCounts: [CalendarDayCountDTO]
+
+    enum CodingKeys: String, CodingKey {
+        case start, end, slots
+        case dayCounts = "day_counts"
+    }
+}
+
 struct BarcodeLookupResult: Decodable {
     let title: String
     let calories: Double?
@@ -160,6 +209,27 @@ struct APIService {
         try validate(response, data: data)
     }
 
+    static func fetchCalendar(start: String, end: String) async throws -> CalendarWindowDTO {
+        var components = URLComponents(
+            url: baseURL.appendingPathComponent("calendar"),
+            resolvingAgainstBaseURL: false
+        )!
+        components.queryItems = [
+            URLQueryItem(name: "start", value: start),
+            URLQueryItem(name: "end", value: end),
+        ]
+        let (data, response) = try await URLSession.shared.data(from: components.url!)
+        try validate(response, data: data)
+        return try decode(CalendarWindowDTO.self, from: data)
+    }
+
+    static func saveCalendar(_ window: CalendarWindowUpdate) async throws {
+        var request = jsonRequest(path: "calendar", method: "PUT")
+        request.httpBody = try encoder.encode(window)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try validate(response, data: data)
+    }
+
     static func generateCombo(_ request: ComboGenerateRequest) async throws -> ComboGenerateResponse {
         var urlRequest = jsonRequest(path: "combo/generate", method: "POST")
         urlRequest.httpBody = try encoder.encode(request)
@@ -197,10 +267,24 @@ struct APIService {
 
     // MARK: - Helpers
 
+    /// Stable per-install identifier, sent so the backend can rate-limit AI
+    /// usage per client rather than globally. Becomes a real user ID if
+    /// accounts ever exist.
+    private static let clientID: String = {
+        let key = "apiClientID"
+        if let existing = UserDefaults.standard.string(forKey: key) {
+            return existing
+        }
+        let id = UUID().uuidString
+        UserDefaults.standard.set(id, forKey: key)
+        return id
+    }()
+
     private static func jsonRequest(path: String, method: String) -> URLRequest {
         var request = URLRequest(url: baseURL.appendingPathComponent(path))
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(clientID, forHTTPHeaderField: "X-Client-ID")
         return request
     }
 

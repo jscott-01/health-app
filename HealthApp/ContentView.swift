@@ -101,17 +101,13 @@ struct ContentView: View {
     /// This tab's List only enters edit mode while `isRecordingHere` is
     /// true (i.e. once Calendar is no longer the active tab), so it never
     /// renders an edit-mode frame here regardless of assignment order.
-    /// For combos, seeds the quantity from the saved Servings default rather
-    /// than leaving it at 1, since there's no record-mode row to set it from.
+    /// Seeds the quantity from the saved Servings default rather than
+    /// leaving it at 1, since there's no record-mode row to set it from.
     private func quickAddToCalendar(preselecting health: HealthItem) {
         coordinator.begin()
         coordinator.selectedFoodIDs = [health.id]
-        if health.category == "Combo" {
-            let saved = UserDefaults.standard.string(forKey: HealthRow.servingsDefaultsKey(for: health.id)) ?? "1"
-            coordinator.selectedFoodQuantities[health.id] = QuantityMath.parse(saved)
-        } else {
-            coordinator.selectedFoodQuantities.removeValue(forKey: health.id)
-        }
+        let saved = UserDefaults.standard.string(forKey: HealthRow.servingsDefaultsKey(for: health.id)) ?? "1"
+        coordinator.selectedFoodQuantities[health.id] = QuantityMath.parse(saved)
         showRecordingSelectedOnly = false
         coordinator.activeTab = .calendar
     }
@@ -553,11 +549,13 @@ private struct HealthRow: View {
     @State private var servingsText: String = "1"
     @State private var isEditingServings = false
     @State private var recordServingsText: String = "1"
-    @State private var itemQuantityText: String = "1"
     @FocusState private var isRecordQuantityFocused: Bool
     @State private var disabledItems = Set<Int>()
     @State private var disabledInstructions = Set<Int>()
 
+    /// Remembered Servings default per food, items and combos alike (ids are
+    /// unique across both categories). The "combo_" prefix is legacy from
+    /// when only combos had the setting, kept so existing defaults survive.
     fileprivate static func servingsDefaultsKey(for id: Int) -> String { "combo_servings_\(id)" }
 
     init(health: HealthItem, isCondensed: Bool, isRecording: Bool, isReviewingSelection: Bool, availableTags: [String], onRename: @escaping (NewHealthItem) async -> Void) {
@@ -595,13 +593,11 @@ private struct HealthRow: View {
             if !wasReviewing && reviewing { isExpanded = false }
         }
         // Record-mode quantity is a one-time-use value for the current recording
-        // session: reset it once recording ends, whether by cancelling or finishing
-        // an Add, so the next recording session doesn't show whatever was left
-        // over from before. Items reset to 1; combos reset to their saved
-        // Servings default instead, since that value is meant to be remembered.
+        // session: reset it back to the saved Servings default once recording
+        // ends, whether by cancelling or finishing an Add, so the next session
+        // doesn't show whatever was left over from before.
         .onChange(of: isRecording) { wasRecording, recording in
             if wasRecording && !recording {
-                itemQuantityText = "1"
                 recordServingsText = servingsText
             }
         }
@@ -612,24 +608,19 @@ private struct HealthRow: View {
             recordServingsText = new
             UserDefaults.standard.set(new, forKey: Self.servingsDefaultsKey(for: health.id))
         }
-        // Keeps the coordinator's per-food quantity in sync with whichever
-        // record-mode field applies (servings for combos, count for items),
-        // so `attemptAssign` scales this food's nutrition contribution by it.
+        // Keeps the coordinator's per-food quantity in sync with the
+        // record-mode servings field, so `attemptAssign` scales this food's
+        // nutrition contribution by it.
         .onChange(of: recordServingsText) { _, new in
             guard isRecording else { return }
             coordinator.selectedFoodQuantities[health.id] = QuantityMath.parse(new)
         }
-        .onChange(of: itemQuantityText) { _, new in
-            guard isRecording else { return }
-            coordinator.selectedFoodQuantities[health.id] = QuantityMath.parse(new)
-        }
-        // Also captures the quantity the moment this row is selected, since a
-        // combo's field may already show its saved servings (e.g. "1/8") without
-        // the user ever editing it, so the above text-change handlers wouldn't fire.
+        // Also captures the quantity the moment this row is selected, since the
+        // field may already show its saved servings default (e.g. "1/8") without
+        // the user ever editing it, so the text-change handler wouldn't fire.
         .onChange(of: coordinator.selectedFoodIDs) { _, ids in
             guard isRecording, ids.contains(health.id) else { return }
-            let text = health.category == "Combo" ? recordServingsText : itemQuantityText
-            coordinator.selectedFoodQuantities[health.id] = QuantityMath.parse(text)
+            coordinator.selectedFoodQuantities[health.id] = QuantityMath.parse(recordServingsText)
         }
         .sheet(isPresented: $showingEdit) {
             EditHealthView(item: health, availableTags: availableTags, onSave: onRename)
@@ -639,14 +630,15 @@ private struct HealthRow: View {
     private var rowContent: some View {
         VStack(alignment: .leading, spacing: 4) {
             let itemNutrition = Nutrition(calories: health.calories, fat: health.fat, protein: health.protein, carbs: health.carbs, fiber: health.fiber)
-            let hasItemNutrition = !itemNutrition.isEmpty
 
             // Line 1: title · category badge · pencil (or record quantity)
             HStack {
                 Text(health.title)
+                // Item rows are always expandable now that the servings
+                // editor lives in their detail view.
                 if !isDeleteMode &&
                    ((health.category == "Combo" && (!health.comboItems.isEmpty || !health.instructions.isEmpty || !health.links.isEmpty)) ||
-                    (health.category == "Item" && (!health.itemDescription.isEmpty || !health.links.isEmpty || hasItemNutrition)) ||
+                    health.category == "Item" ||
                     !health.tags.isEmpty) {
                     Button {
                         withAnimation(.easeInOut(duration: 0.2)) { isExpanded.toggle() }
@@ -670,9 +662,7 @@ private struct HealthRow: View {
                         .foregroundStyle(health.category == "Combo" ? Color.orange : Color.blue)
                         .clipShape(Capsule())
                     if isRecording {
-                        recordValueEditor(
-                            text: health.category == "Combo" ? $recordServingsText : $itemQuantityText
-                        )
+                        recordValueEditor(text: $recordServingsText)
                     } else {
                         Button { showingEdit = true } label: {
                             Image(systemName: "pencil")
@@ -687,7 +677,7 @@ private struct HealthRow: View {
 
             // Line 2: chevron + truncated items (combo) · · · B L D S ★
             let hasExpandable = (health.category == "Combo" && (!health.comboItems.isEmpty || !health.instructions.isEmpty || !health.links.isEmpty)) ||
-                                (health.category == "Item" && (!health.itemDescription.isEmpty || !health.links.isEmpty || hasItemNutrition)) ||
+                                health.category == "Item" ||
                                 !health.tags.isEmpty
             if !isDeleteMode && (!isCondensed || (isExpanded && hasExpandable)) {
                 HStack(spacing: 6) {
@@ -721,9 +711,13 @@ private struct HealthRow: View {
                 }
             }
 
-            // Description + links (items only, expanded)
-            if isExpanded && health.category == "Item" && (!health.itemDescription.isEmpty || !health.links.isEmpty || hasItemNutrition) {
-                ItemDetailView(health: health)
+            // Servings + description + links (items only, expanded)
+            if isExpanded && health.category == "Item" {
+                ItemDetailView(
+                    health: health,
+                    servingsText: $servingsText,
+                    isEditingServings: $isEditingServings
+                )
             }
 
             // Line 3: expanded combo detail
@@ -739,9 +733,9 @@ private struct HealthRow: View {
 
             // Tags (expanded, both categories)
             if isExpanded && !health.tags.isEmpty {
+                // Expanded items always render at least the servings row.
                 let hasOtherExpandedContent = health.category == "Item"
-                    ? (!health.itemDescription.isEmpty || !health.links.isEmpty || hasItemNutrition)
-                    : (!health.comboItems.isEmpty || !health.instructions.isEmpty || !health.links.isEmpty)
+                    || !health.comboItems.isEmpty || !health.instructions.isEmpty || !health.links.isEmpty
                 if hasOtherExpandedContent { Spacer().frame(height: 8) }
                 FlowLayout(spacing: 6) {
                     ForEach(health.tags, id: \.self) { tag in

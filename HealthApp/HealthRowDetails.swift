@@ -1,15 +1,25 @@
 import SwiftUI
 
-/// Expanded detail for an "Item" row: nutrition summary, description, links.
+/// Expanded detail for an "Item" row: servings-scaled nutrition summary,
+/// servings editor, description, links. Like ComboDetailView, the servings
+/// text lives in the row so it survives collapse/expand.
 struct ItemDetailView: View {
     let health: HealthItem
+    @Binding var servingsText: String
+    @Binding var isEditingServings: Bool
 
     @AppStorage("netCarbsEnabled") private var netCarbsEnabled = true
     @AppStorage("displayFiberEnabled") private var displayFiberEnabled = false
 
     var body: some View {
-        let nutrition = Nutrition(calories: health.calories, fat: health.fat, protein: health.protein, carbs: health.carbs, fiber: health.fiber)
-        let hasNutrition = !nutrition.isEmpty
+        let servings = QuantityMath.parse(servingsText)
+        let nutrition = Nutrition(
+            calories: health.calories.map { $0 * servings },
+            fat: health.fat.map { $0 * servings },
+            protein: health.protein.map { $0 * servings },
+            carbs: health.carbs.map { $0 * servings },
+            fiber: health.fiber.map { $0 * servings }
+        )
         VStack(alignment: .leading, spacing: 4) {
             if let summary = nutrition.summary(netCarbsEnabled: netCarbsEnabled, displayFiberEnabled: displayFiberEnabled) {
                 Text("Nutrition")
@@ -19,9 +29,11 @@ struct ItemDetailView: View {
                 Text(summary)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                Spacer().frame(height: 8)
             }
+            ServingsRow(servingsText: $servingsText, isEditing: $isEditingServings)
             if !health.itemDescription.isEmpty {
-                if hasNutrition { Spacer().frame(height: 8) }
+                Spacer().frame(height: 8)
                 Text("Description")
                     .font(.subheadline)
                     .fontWeight(.semibold)
@@ -31,11 +43,76 @@ struct ItemDetailView: View {
                     .foregroundStyle(.secondary)
             }
             if !health.links.isEmpty {
-                if hasNutrition || !health.itemDescription.isEmpty { Spacer().frame(height: 8) }
+                Spacer().frame(height: 8)
                 LinksSection(links: health.links)
             }
         }
         .padding(.leading, 6)
+    }
+}
+
+/// "Servings" label with a tappable value that flips into an inline text
+/// field, plus a reset-to-1 button whenever the value differs from 1. Shared
+/// by both detail views; the bound text is the food's remembered default.
+struct ServingsRow: View {
+    @Binding var servingsText: String
+    @Binding var isEditing: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("Servings")
+                .font(.subheadline)
+                .fontWeight(.semibold)
+                .foregroundStyle(.secondary)
+            if isEditing {
+                TextField("1", text: $servingsText)
+                    .font(.subheadline)
+                    .keyboardType(.decimalPad)
+                    .frame(width: 48)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(Color(.systemGray5))
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .onChange(of: servingsText) { _, new in
+                        let filtered = new.filter { $0.isNumber || $0 == "." || $0 == "/" }
+                        if filtered != new { servingsText = filtered }
+                    }
+                Button {
+                    if servingsText.isEmpty { servingsText = "1" }
+                    isEditing = false
+                } label: {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.blue)
+                        .font(.subheadline)
+                }
+                .buttonStyle(.plain)
+            } else {
+                Button {
+                    isEditing = true
+                } label: {
+                    Text(servingsText.isEmpty ? "1" : servingsText)
+                        .font(.subheadline)
+                        .foregroundStyle(.blue)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.blue.opacity(0.1))
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
+                if servingsText != "1" && !servingsText.isEmpty {
+                    Spacer().frame(width: 3)
+                    Button {
+                        servingsText = "1"
+                        isEditing = false
+                    } label: {
+                        Image(systemName: "arrow.uturn.backward.circle")
+                            .foregroundStyle(.secondary)
+                            .font(.subheadline)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
     }
 }
 
@@ -58,7 +135,7 @@ struct ComboDetailView: View {
             if !health.comboItems.isEmpty {
                 let servings = QuantityMath.parse(servingsText)
                 nutritionTotals(servings: servings)
-                servingsRow
+                ServingsRow(servingsText: $servingsText, isEditing: $isEditingServings)
                 Spacer().frame(height: 8)
                 itemList(servings: servings)
             }
@@ -103,63 +180,6 @@ struct ComboDetailView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 Spacer().frame(height: 8)
-            }
-        }
-    }
-
-    private var servingsRow: some View {
-        HStack(spacing: 6) {
-            Text("Servings")
-                .font(.subheadline)
-                .fontWeight(.semibold)
-                .foregroundStyle(.secondary)
-            if isEditingServings {
-                TextField("1", text: $servingsText)
-                    .font(.subheadline)
-                    .keyboardType(.decimalPad)
-                    .frame(width: 48)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(Color(.systemGray5))
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                    .onChange(of: servingsText) { _, new in
-                        let filtered = new.filter { $0.isNumber || $0 == "." || $0 == "/" }
-                        if filtered != new { servingsText = filtered }
-                    }
-                Button {
-                    if servingsText.isEmpty { servingsText = "1" }
-                    isEditingServings = false
-                } label: {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.blue)
-                        .font(.subheadline)
-                }
-                .buttonStyle(.plain)
-            } else {
-                Button {
-                    isEditingServings = true
-                } label: {
-                    Text(servingsText.isEmpty ? "1" : servingsText)
-                        .font(.subheadline)
-                        .foregroundStyle(.blue)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Color.blue.opacity(0.1))
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                }
-                .buttonStyle(.plain)
-                if servingsText != "1" && !servingsText.isEmpty {
-                    Spacer().frame(width: 3)
-                    Button {
-                        servingsText = "1"
-                        isEditingServings = false
-                    } label: {
-                        Image(systemName: "arrow.uturn.backward.circle")
-                            .foregroundStyle(.secondary)
-                            .font(.subheadline)
-                    }
-                    .buttonStyle(.plain)
-                }
             }
         }
     }

@@ -768,6 +768,12 @@ struct CalendarView: View {
                     await viewModel.loadHealth()
                 }
             }
+            // Runs on first appear and again on every week change: fetches
+            // the stored window around the visible week (a no-op while the
+            // already-loaded buffer still covers it).
+            .task(id: currentWeekStart) {
+                await coordinator.loadCalendarWindow(around: currentWeekStart)
+            }
             .onChange(of: currentWeekStart) { _, _ in
                 if !coordinator.selectedSlots.isEmpty {
                     coordinator.selectedSlots.removeAll()

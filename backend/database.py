@@ -1,9 +1,16 @@
 import json
+import shutil
+from datetime import date
+from pathlib import Path
 
 from sqlalchemy import text
 from sqlmodel import SQLModel, Session, create_engine
 
 DATABASE_URL = "sqlite:///./health.db"
+
+DB_PATH = Path("./health.db")
+BACKUP_DIR = Path("./backups")
+BACKUP_KEEP = 14
 
 NUTRITION_COLUMNS = ("calories", "fat", "protein", "carbs", "fiber")
 
@@ -17,11 +24,29 @@ engine = create_engine(
 
 def init_db() -> None:
     """Create tables. Called once on startup."""
+    # Snapshot before create_all and the ad-hoc migrations below, so a
+    # migration bug can never eat the only copy of the data.
+    _snapshot_db()
     SQLModel.metadata.create_all(engine)
     _ensure_tags_column()
     _ensure_source_column()
     _ensure_fiber_column()
     _migrate_nutrition_to_real()
+
+
+def _snapshot_db() -> None:
+    """Daily disaster-recovery copy of the SQLite file: backups/health-<date>.db,
+    written on the first startup of each day, pruned to the newest
+    BACKUP_KEEP. Restoring is a manual file swap — this is insurance against
+    accidental deletes, migration bugs, and corruption, not user-facing undo."""
+    if not DB_PATH.exists():
+        return
+    BACKUP_DIR.mkdir(exist_ok=True)
+    target = BACKUP_DIR / f"health-{date.today().isoformat()}.db"
+    if not target.exists():
+        shutil.copy2(DB_PATH, target)
+    for old in sorted(BACKUP_DIR.glob("health-*.db"))[:-BACKUP_KEEP]:
+        old.unlink()
 
 
 def _to_float_or_none(value):

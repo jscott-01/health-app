@@ -10,17 +10,104 @@ private struct DraggedMealSlot: Codable, Transferable {
     }
 }
 
+/// Top-level calendar content switch: the meal-planning grid, or the
+/// habits grid.
+private enum CalendarTab {
+    case meals, habits
+}
+
 struct CalendarView: View {
     @EnvironmentObject private var coordinator: MealPlanningCoordinator
     @EnvironmentObject private var viewModel: HealthViewModel
     @AppStorage("netCarbsEnabled") private var netCarbsEnabled = true
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.scenePhase) private var scenePhase
     /// Measured width of the calendar tab, used to stretch the grid to fill
     /// wide screens (iPad). Zero until the first layout pass, during which
     /// the phone-tuned base sizes apply.
     @State private var availableWidth: CGFloat = 0
-    @State private var currentWeekStart = CalendarView.startOfWeek(for: Date())
+    @State var currentWeekStart = CalendarView.startOfWeek(for: Date())
     @State private var showingMonthPicker = false
+    @State private var calendarTab: CalendarTab = .meals
+    /// Habit tracking state, in-memory for now: the category groups with
+    /// their subcategory columns, and which day/subcategory checkboxes are
+    /// ticked.
+    @State var habitGroups = [
+        // Supplements ships in the default unnamed-column shape: notes hold
+        // the day's plan (the future Set Schedule feature), the single
+        // unnamed checkbox says taken.
+        HabitGroup(name: "Supplements", subcategories: []),
+        HabitGroup(name: "Exercise", subcategories: ["Cardio", "Upper", "Lower", "Core"])
+    ]
+    @State var checkedHabits: Set<HabitCellKey> = []
+    /// Per-day, per-category notes.
+    @State var habitNotes: [HabitNoteKey: String] = [:]
+    /// The note the bottom editor bar is editing (normal view only); the
+    /// grid cells themselves are read-only previews.
+    @State var habitNoteEditTarget: HabitNoteKey?
+    @FocusState var noteBarFocused: Bool
+    /// Names of the categories collapsed down to their title column.
+    @State var collapsedGroups: Set<String> = []
+    /// Drop-target highlights for the normal-view reorder drags, the habits
+    /// counterpart of `dragTargetSlot`.
+    @State var dragTargetHabitCategory: String?
+    @State var dragTargetHabitColumn: DraggedHabitColumn?
+    /// True while the Habits tab's edit session (adding/removing categories
+    /// and subcategory columns) is active.
+    @State var isEditingHabits = false
+    /// Which sub-mode the edit session is in; every session opens in Layout.
+    @State var habitsEditMode: HabitsEditMode = .layout
+    /// Saved weekly note templates, per category name.
+    @State var habitSchedules: [String: HabitSchedule] = [:]
+    /// Loaded habits day-window, start-of-day inclusive to exclusive. Nil
+    /// until the first successful fetch; saves are skipped until then so a
+    /// failed load can never overwrite stored data with an empty state.
+    @State var habitsLoadedStart: Date?
+    @State var habitsLoadedEnd: Date?
+    /// Debounced-save bookkeeping, mirroring MealPlanningCoordinator's.
+    @State var habitsSavePending = false
+    @State var habitsSaveTask: Task<Void, Never>?
+    /// Working copies edited in the Schedule sub-mode (7 texts per
+    /// category), seeded from the saved schedules on entry and committed
+    /// per category via its Set button.
+    @State var scheduleDrafts: [String: [String]] = [:]
+    /// The category awaiting a new column name via the add-column alert.
+    @State var addingSubcategoryToGroup: String?
+    @State var newSubcategoryName = ""
+    @State var showingAddCategory = false
+    @State var newCategoryName = ""
+    /// The category queued behind the remove-confirmation alert, and the
+    /// all-time row counts its deletion would affect (fetched just before
+    /// the alert shows; nil when the fetch failed, falling back to the
+    /// generic warning).
+    @State var categoryPendingRemoval: String?
+    @State var categoryRemovalStats: HabitCategoryStatsDTO?
+    /// A just-added category the horizontal scroll should slide over to —
+    /// otherwise a new category can land offscreen with no visible effect.
+    @State var pendingCategoryScroll: String?
+    /// Rename-in-place: tapping a title while editing opens an alert
+    /// prefilled with the current name.
+    @State var renamingCategory: String?
+    @State var renamingSubcategory: (group: String, name: String)?
+    @State var renameText = ""
+    /// Message for the duplicate-name warning alert, shown when an add or
+    /// rename collides with an existing category/column name.
+    @State var duplicateNameWarning: String?
+    /// Habits-edit undo/redo stacks, cleared when the session ends.
+    @State var habitsUndoStack: [HabitsSnapshot] = []
+    @State var habitsRedoStack: [HabitsSnapshot] = []
+    /// Habit cells selected during the edit session, the targets of
+    /// copy/paste/clear.
+    @State var selectedHabitCells: Set<HabitCellKey> = []
+    /// The copied check pattern, and the cells it came from (dashed
+    /// markers); both are edit-session tools like the meals clipboard.
+    @State var habitClipboard: [HabitClipboardCell] = []
+    @State var copiedHabitCells: Set<HabitCellKey> = []
+    /// Note-cell selection and clipboard, the notes-typed lane beside the
+    /// checkbox one.
+    @State var selectedHabitNotes: Set<HabitNoteKey> = []
+    @State var habitNotesClipboard: [HabitNotesClipboardCell] = []
+    @State var copiedHabitNotes: Set<HabitNoteKey> = []
     /// True while edit mode was entered automatically for a Food-tab
     /// recording flow rather than by the user, so it can exit automatically
     /// when the recording completes (and cancel the recording if dismissed).
@@ -283,34 +370,34 @@ struct CalendarView: View {
         return (Int(calories.rounded()), Int(fat.rounded()), Int(protein.rounded()), Int(effectiveCarbs.rounded()))
     }
 
-    private let dayLabels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    let dayLabels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     private static let maxMealColumns = 10
-    private let headerRowHeight: CGFloat = 32
-    private let labelColumnLeadingPadding: CGFloat = 4
-    private let slotSpacing: CGFloat = 7
+    let headerRowHeight: CGFloat = 32
+    let labelColumnLeadingPadding: CGFloat = 4
+    let slotSpacing: CGFloat = 7
     private let addRemoveColumnWidth: CGFloat = 30
     private let baseSlotWidth: CGFloat = 63
     private let baseSlotHeight: CGFloat = 59
 
     /// Regular width (iPad, and landscape on the largest phones) gets larger
     /// fonts to match the stretched grid cells.
-    private var isRegularWidth: Bool { horizontalSizeClass == .regular }
+    var isRegularWidth: Bool { horizontalSizeClass == .regular }
 
-    private var labelColumnWidth: CGFloat { isRegularWidth ? 46 : 38 }
+    var labelColumnWidth: CGFloat { isRegularWidth ? 46 : 38 }
 
-    private var summaryColumnWidth: CGFloat { isRegularWidth ? 96 : 72 }
+    var summaryColumnWidth: CGFloat { isRegularWidth ? 96 : 72 }
 
     /// Wide screens keep a raised floor so added columns only shrink so far
     /// before the grid starts scrolling, rather than compressing all the way
     /// down to phone-sized slots.
-    private var minSlotWidth: CGFloat { isRegularWidth ? 96 : baseSlotWidth }
+    var minSlotWidth: CGFloat { isRegularWidth ? 96 : baseSlotWidth }
 
     /// Slots stretch so the grid fills the measured width on wide screens,
     /// flooring at `minSlotWidth` — past that the grid scrolls horizontally.
     /// The divisor never drops below four: removing columns leaves open space
     /// rather than over-widening the remainder. Beyond four, slots shrink to
     /// keep fitting until they hit the floor.
-    private var slotWidth: CGFloat {
+    var slotWidth: CGFloat {
         let inset = labelColumnWidth + labelColumnLeadingPadding + 12
         let available = availableWidth - inset - summaryColumnWidth
         guard available > 0 else { return baseSlotWidth }
@@ -321,14 +408,14 @@ struct CalendarView: View {
     /// Height keys off the floor width rather than the live slot width, so
     /// adding columns (which narrows the slots) never changes the day-row
     /// height: a constant ~74pt on wide screens, the 59pt base on phones.
-    private var slotHeight: CGFloat {
+    var slotHeight: CGFloat {
         let scale = 1 + (minSlotWidth / baseSlotWidth - 1) * 0.5
         return (baseSlotHeight * scale).rounded()
     }
 
-    private var rowHeight: CGFloat { slotHeight + 17 }
+    var rowHeight: CGFloat { slotHeight + 17 }
 
-    private var weekDates: [Date] {
+    var weekDates: [Date] {
         (0..<7).map { Calendar.current.date(byAdding: .day, value: $0, to: currentWeekStart)! }
     }
 
@@ -336,7 +423,7 @@ struct CalendarView: View {
         weekDates.map(slotCount(for:)).max() ?? 4
     }
 
-    private static func startOfWeek(for date: Date) -> Date {
+    static func startOfWeek(for date: Date) -> Date {
         let calendar = Calendar.current
         let day = calendar.startOfDay(for: date)
         let weekday = calendar.component(.weekday, from: day) // 1 = Sunday ... 7 = Saturday
@@ -367,7 +454,7 @@ struct CalendarView: View {
         if startMonth == endMonth && startYear == endYear {
             return monthYear.string(from: start)
         } else if startYear == endYear {
-            return "\(monthOnly.string(from: start)) – \(monthYear.string(from: end))"
+            return "\(monthOnly.string(from: start)) – \(monthYearShort.string(from: end))"
         } else {
             return "\(monthYearShort.string(from: start)) – \(monthYearShort.string(from: end))"
         }
@@ -438,8 +525,8 @@ struct CalendarView: View {
     }
 
     /// While editing, undo/redo sits beside the month label and
-    /// copy/paste/clear takes the right edge; outside edit mode the bar is
-    /// just the month label.
+    /// copy/paste/clear takes the right edge; outside edit mode the right
+    /// edge holds the Meals/Habits toggle.
     private var weekNavigationBar: some View {
         HStack {
             Text(monthLabel)
@@ -452,7 +539,46 @@ struct CalendarView: View {
                 editClipboardControls
                     .transition(.opacity)
             } else {
+                if isEditingHabits {
+                    habitsUndoRedoControls
+                        .padding(.leading, 14)
+                        .transition(.opacity)
+                }
                 Spacer()
+                // While habits editing the Meals/Habits toggle hides,
+                // mirroring how the meals edit session owns the bar. The
+                // right edge holds each sub-mode's primary control: Cells
+                // gets the clipboard, Layout the add-category button (kept
+                // out of the grid so it doesn't sit at the end of the
+                // horizontal scroll).
+                if isEditingHabits {
+                    if habitsEditMode == .cells {
+                        habitsClipboardControls
+                            .transition(.opacity)
+                    } else if habitsEditMode == .layout && habitGroups.count < CalendarView.maxHabitCategories {
+                        Button {
+                            showingAddCategory = true
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text("Category")
+                                    .font(isRegularWidth ? .body : .subheadline)
+                                Image(systemName: "plus.circle.fill")
+                                    .font(.system(size: 17))
+                            }
+                            .foregroundStyle(.blue)
+                        }
+                        .buttonStyle(.plain)
+                        .transition(.opacity)
+                    }
+                } else {
+                    Picker("Calendar Content", selection: $calendarTab) {
+                        Text("Meals").tag(CalendarTab.meals)
+                        Text("Habits").tag(CalendarTab.habits)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 148)
+                    .transition(.opacity)
+                }
             }
         }
         .padding(.horizontal, 16)
@@ -578,25 +704,6 @@ struct CalendarView: View {
     /// `onChange(of: coordinator.isEditingCalendar)` handler rather than
     /// here, so they run no matter who flips the session — this button, the
     /// Food tab's Cancel, or the recording auto-enter/exit.
-    private var editModeButton: some View {
-        Button {
-            withAnimation {
-                coordinator.isEditingCalendar.toggle()
-            }
-        } label: {
-            if coordinator.isEditingCalendar {
-                // Nudged right so the checkmark sits centered in the white
-                // space the grouped toolbar pill gives it before the
-                // Meals/Times segments.
-                Image(systemName: "checkmark")
-                    .font(.system(size: 16, weight: .semibold))
-                    .padding(.leading, 8)
-            } else {
-                Text("Edit")
-            }
-        }
-    }
-
     /// Meals-mode counterpart of `editTimeBar`: assigns the food selection
     /// (routing to the Food tab first if none is picked yet).
     private var addFoodBar: some View {
@@ -619,94 +726,120 @@ struct CalendarView: View {
         .background(.bar)
     }
 
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                weekNavigationBar
-                ScrollView(.vertical, showsIndicators: false) {
-                    HStack(spacing: 0) {
-                        VStack(spacing: 0) {
-                            // Corner above the day labels: selects/deselects the
-                            // whole week's slots while editing.
-                            Group {
-                                if coordinator.isEditingCalendar {
-                                    GroupSelectIndicator(state: selectionState(for: allSlotKeys), size: 16)
-                                        .transition(.opacity)
-                                } else {
-                                    Color.clear
-                                }
-                            }
-                            .frame(width: labelColumnWidth, height: headerRowHeight)
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                guard coordinator.isEditingCalendar else { return }
-                                coordinator.toggleGroup(allSlotKeys)
-                            }
-                            ForEach(0..<7, id: \.self) { index in
-                                DayLabel(
-                                    text: dayLabels[index],
-                                    date: weekDates[index],
-                                    selectionState: coordinator.isEditingCalendar
-                                        ? selectionState(for: daySlotKeys(weekDates[index]))
-                                        : nil,
+    /// The week grid: day labels pinned on the left, meal columns scrolling
+    /// horizontally beside them.
+    private var mealsGrid: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            HStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    // Corner above the day labels: selects/deselects the
+                    // whole week's slots while editing.
+                    Group {
+                        if coordinator.isEditingCalendar {
+                            GroupSelectIndicator(state: selectionState(for: allSlotKeys), size: 16)
+                                .transition(.opacity)
+                        } else {
+                            Color.clear
+                        }
+                    }
+                    .frame(width: labelColumnWidth, height: headerRowHeight)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        guard coordinator.isEditingCalendar else { return }
+                        coordinator.toggleGroup(allSlotKeys)
+                    }
+                    ForEach(0..<7, id: \.self) { index in
+                        DayLabel(
+                            text: dayLabels[index],
+                            date: weekDates[index],
+                            selectionState: coordinator.isEditingCalendar
+                                ? selectionState(for: daySlotKeys(weekDates[index]))
+                                : nil,
+                            isRegularWidth: isRegularWidth
+                        )
+                        .frame(width: labelColumnWidth, height: rowHeight)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            // Tap is reserved for a future day view
+                            // outside of edit mode.
+                            guard coordinator.isEditingCalendar else { return }
+                            coordinator.toggleGroup(daySlotKeys(weekDates[index]))
+                        }
+                        if index < 6 { Divider() }
+                    }
+                }
+                .padding(.leading, labelColumnLeadingPadding)
+                .frame(width: labelColumnWidth + labelColumnLeadingPadding)
+                .background(Color(.systemBackground))
+                .zIndex(1)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        mealHeaderRow
+                        ForEach(0..<7, id: \.self) { index in
+                            HStack(spacing: slotSpacing) {
+                                let totals = dayTotals(for: weekDates[index])
+                                DayTotalsView(
+                                    calories: totals.calories,
+                                    fat: totals.fat,
+                                    protein: totals.protein,
+                                    carbs: totals.carbs,
+                                    netCarbsEnabled: netCarbsEnabled,
+                                    width: summaryColumnWidth,
+                                    height: slotHeight,
                                     isRegularWidth: isRegularWidth
                                 )
-                                .frame(width: labelColumnWidth, height: rowHeight)
                                 .contentShape(Rectangle())
                                 .onTapGesture {
-                                    // Tap is reserved for a future day view
-                                    // outside of edit mode.
                                     guard coordinator.isEditingCalendar else { return }
                                     coordinator.toggleGroup(daySlotKeys(weekDates[index]))
                                 }
-                                if index < 6 { Divider() }
-                            }
-                        }
-                        .padding(.leading, labelColumnLeadingPadding)
-                        .frame(width: labelColumnWidth + labelColumnLeadingPadding)
-                        .background(Color(.systemBackground))
-                        .zIndex(1)
-
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            VStack(alignment: .leading, spacing: 0) {
-                                mealHeaderRow
-                                ForEach(0..<7, id: \.self) { index in
-                                    HStack(spacing: slotSpacing) {
-                                        let totals = dayTotals(for: weekDates[index])
-                                        DayTotalsView(
-                                            calories: totals.calories,
-                                            fat: totals.fat,
-                                            protein: totals.protein,
-                                            carbs: totals.carbs,
-                                            netCarbsEnabled: netCarbsEnabled,
-                                            width: summaryColumnWidth,
-                                            height: slotHeight,
-                                            isRegularWidth: isRegularWidth
-                                        )
-                                        .contentShape(Rectangle())
-                                        .onTapGesture {
-                                            guard coordinator.isEditingCalendar else { return }
-                                            coordinator.toggleGroup(daySlotKeys(weekDates[index]))
-                                        }
-                                        ForEach(0..<slotCount(for: weekDates[index]), id: \.self) { slotIndex in
-                                            slotCell(for: weekDates[index], index: slotIndex)
-                                        }
-                                    }
-                                    .padding(.leading, 0)
-                                    .padding(.trailing, 0)
-                                    .frame(height: rowHeight)
-                                    if index < 6 { Divider() }
+                                ForEach(0..<slotCount(for: weekDates[index]), id: \.self) { slotIndex in
+                                    slotCell(for: weekDates[index], index: slotIndex)
                                 }
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.leading, 0)
+                            .padding(.trailing, 0)
+                            .frame(height: rowHeight)
+                            if index < 6 { Divider() }
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                // Plan mode hides the whole month row: the template is
+                // week-generic, so month/year and week navigation don't
+                // apply, and the reclaimed height helps the editor bar.
+                // Undo/redo moves to the top-right toolbar slot instead.
+                if !isScheduleHabitsMode {
+                    weekNavigationBar
+                } else {
+                    // Breathing room the hidden month row used to provide,
+                    // so the headers don't press against the toolbar.
+                    Color.clear
+                        .frame(height: 16)
+                }
+                switch calendarTab {
+                case .meals:
+                    mealsGrid
+                case .habits:
+                    habitsGrid
                 }
                 if coordinator.isEditingCalendar {
                     switch coordinator.calendarEditFocus {
                     case .meals: addFoodBar
                     case .times: editTimeBar
                     }
+                }
+                if calendarTab == .habits, habitNoteEditTarget != nil,
+                   !isEditingHabits || isScheduleHabitsMode {
+                    habitNoteEditBar
                 }
             }
             .onGeometryChange(for: CGFloat.self) { proxy in
@@ -718,42 +851,102 @@ struct CalendarView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    editModeButton
-                }
-                // A separate, conditionally present toolbar item: sharing an
-                // HStack with editModeButton made the system's pill
-                // background reserve space for the picker around the Edit
-                // button (even collapsed to zero width), and the in-HStack
-                // structural removal is what animated the lingering oval.
-                if coordinator.isEditingCalendar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Picker("Edit Focus", selection: $coordinator.calendarEditFocus) {
-                            Text("Meals").tag(CalendarEditFocus.meals)
-                            Text("Times").tag(CalendarEditFocus.times)
+                    switch calendarTab {
+                    case .meals:
+                        // Same combined-pill arrangement as the habits case
+                        // below. Branching the whole item's content (instead
+                        // of collapsing a picker inside a shared HStack)
+                        // avoids the lingering-oval artifact that once
+                        // forced these into separate toolbar items.
+                        if coordinator.isEditingCalendar {
+                            HStack(spacing: 12) {
+                                Button {
+                                    withAnimation { coordinator.isEditingCalendar.toggle() }
+                                } label: {
+                                    // Nudged right so the checkmark doesn't
+                                    // crowd the shared pill's leading edge.
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .padding(.leading, 8)
+                                }
+                                Picker("Edit Focus", selection: $coordinator.calendarEditFocus) {
+                                    Text("Meals").tag(CalendarEditFocus.meals)
+                                    Text("Times").tag(CalendarEditFocus.times)
+                                }
+                                .pickerStyle(.segmented)
+                                .frame(width: 132)
+                            }
+                        } else {
+                            Button {
+                                withAnimation { coordinator.isEditingCalendar.toggle() }
+                            } label: {
+                                Text("Edit")
+                            }
                         }
-                        .pickerStyle(.segmented)
-                        .frame(width: 132)
+                    case .habits:
+                        // While editing, the ✓ and the sub-mode picker share
+                        // one toolbar item — and so one glass pill — because
+                        // separate items get a system-controlled gap that
+                        // can't be tightened.
+                        if isEditingHabits {
+                            HStack(spacing: 12) {
+                                Button {
+                                    withAnimation { isEditingHabits.toggle() }
+                                } label: {
+                                    // Same leading nudge as the meals case.
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .padding(.leading, 8)
+                                }
+                                // "Grid" over "Layout": segments size to
+                                // the widest label, so the shortest honest
+                                // word keeps the control narrow enough for
+                                // compact bars (the SE shoves the trailing
+                                // week-nav buttons into a non-functional
+                                // overflow when this group runs wide).
+                                Picker("Habits Edit Mode", selection: $habitsEditMode) {
+                                    Text("Grid").tag(HabitsEditMode.layout)
+                                    Text("Cells").tag(HabitsEditMode.cells)
+                                    Text("Plan").tag(HabitsEditMode.schedule)
+                                }
+                                .pickerStyle(.segmented)
+                                .fixedSize()
+                            }
+                        } else {
+                            Button {
+                                withAnimation { isEditingHabits.toggle() }
+                            } label: {
+                                Text("Edit")
+                            }
+                        }
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 16) {
-                        Button {
-                            changeWeek(by: -1)
-                        } label: {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 17, weight: .semibold))
-                        }
-                        Button {
-                            showingMonthPicker = true
-                        } label: {
-                            Image(systemName: "calendar")
-                                .font(.system(size: 18, weight: .semibold))
-                        }
-                        Button {
-                            changeWeek(by: 1)
-                        } label: {
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 17, weight: .semibold))
+                    if isScheduleHabitsMode {
+                        // Week navigation is meaningless while editing the
+                        // week-generic plan; its slot hosts the undo/redo
+                        // pair displaced by the hidden month row.
+                        habitsUndoRedoControls
+                    } else {
+                        HStack(spacing: 16) {
+                            Button {
+                                changeWeek(by: -1)
+                            } label: {
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 17, weight: .semibold))
+                            }
+                            Button {
+                                showingMonthPicker = true
+                            } label: {
+                                Image(systemName: "calendar")
+                                    .font(.system(size: 18, weight: .semibold))
+                            }
+                            Button {
+                                changeWeek(by: 1)
+                            } label: {
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 17, weight: .semibold))
+                            }
                         }
                     }
                 }
@@ -761,6 +954,71 @@ struct CalendarView: View {
             .sheet(isPresented: $showingMonthPicker) {
                 MonthWeekPickerView(initialDate: currentWeekStart) { picked in
                     currentWeekStart = CalendarView.startOfWeek(for: picked)
+                }
+            }
+            .background(habitEditAlerts)
+            // Leaving the Habits tab ends its edit session so the controls
+            // aren't left dangling when the user returns, and closes the
+            // note editor bar.
+            .onChange(of: calendarTab) { _, tab in
+                if tab != .habits {
+                    isEditingHabits = false
+                    habitNoteEditTarget = nil
+                }
+            }
+            // Undo history is an edit-session tool, matching the meal
+            // grid's session-scoped clipboard behavior. Every session
+            // opens in Layout.
+            .onChange(of: isEditingHabits) { _, editing in
+                // Crossing the edit boundary in either direction closes the
+                // editor bar: its binding differs per surface, and a target
+                // set in Plan must not survive into the normal view.
+                habitNoteEditTarget = nil
+                if editing {
+                    habitsEditMode = .layout
+                } else {
+                    habitsUndoStack.removeAll()
+                    habitsRedoStack.removeAll()
+                    selectedHabitCells.removeAll()
+                    habitClipboard.removeAll()
+                    copiedHabitCells.removeAll()
+                    selectedHabitNotes.removeAll()
+                    habitNotesClipboard.removeAll()
+                    copiedHabitNotes.removeAll()
+                    scheduleDrafts.removeAll()
+                }
+            }
+            // Leaving Cells drops the selection and the dashed copied
+            // markers — no invisible selection lingering behind Layout —
+            // but keeps the clipboard, so copy → rename in Layout → paste
+            // still works.
+            // The debounced habits save loses its last ~1s of edits if the
+            // app is killed inside the window; backgrounding is the last
+            // reliable moment to land them.
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background {
+                    Task { await flushPendingHabitsSave() }
+                }
+            }
+            .onChange(of: habitsEditMode) { _, mode in
+                // A mode switch closes the editor bar — its target belongs
+                // to the surface being left.
+                habitNoteEditTarget = nil
+                if mode == .layout {
+                    withAnimation {
+                        selectedHabitCells.removeAll()
+                        selectedHabitNotes.removeAll()
+                        copiedHabitCells.removeAll()
+                        copiedHabitNotes.removeAll()
+                    }
+                }
+                // Schedule drafts live only while the sub-mode is open:
+                // seeded from the saved schedules on entry, discarded on
+                // exit — Set is the only commit.
+                if mode == .schedule {
+                    reseedScheduleDrafts()
+                } else {
+                    scheduleDrafts.removeAll()
                 }
             }
             .task {
@@ -773,11 +1031,15 @@ struct CalendarView: View {
             // already-loaded buffer still covers it).
             .task(id: currentWeekStart) {
                 await coordinator.loadCalendarWindow(around: currentWeekStart)
+                await loadHabitsWindow(around: currentWeekStart)
             }
             .onChange(of: currentWeekStart) { _, _ in
                 if !coordinator.selectedSlots.isEmpty {
                     coordinator.selectedSlots.removeAll()
                 }
+                // The bar targets a date; a different week hides its cell,
+                // so editing would land invisibly.
+                habitNoteEditTarget = nil
             }
             // Entry/exit side effects for the edit session, centralized so
             // they run regardless of who toggles it (the ✓/Edit button, the
@@ -837,7 +1099,7 @@ struct CalendarView: View {
     }
 }
 
-private struct DayLabel: View {
+struct DayLabel: View {
     let text: String
     let date: Date
     /// Non-nil while editing: shows the row's group-selection circle beneath
@@ -875,13 +1137,13 @@ private struct DayLabel: View {
 }
 
 /// The tri-state group-selection state for a column, row, or the whole week.
-private enum GroupSelectionState {
+enum GroupSelectionState {
     case empty, partial, full
 }
 
 /// Mirrors the slots' own circle/checkmark selection language at the group
 /// level: tapping the adjacent label toggles the whole column/row/week.
-private struct GroupSelectIndicator: View {
+struct GroupSelectIndicator: View {
     let state: GroupSelectionState
     var size: CGFloat = 12
 

@@ -111,6 +111,62 @@ struct CalendarWindowUpdate: Encodable {
     }
 }
 
+// ── Habits ────────────────────────────────────────────────────────────────────
+// Same date conventions as the calendar DTOs: days are "yyyy-MM-dd" strings,
+// schedule arrays are Monday-first with exactly 7 entries.
+
+struct HabitCategoryDTO: Codable {
+    let name: String
+    let subcategories: [String]
+    let collapsed: Bool
+    let schedule: [String]?
+    let scheduleEffectiveFrom: String?
+
+    enum CodingKeys: String, CodingKey {
+        case name, subcategories, collapsed, schedule
+        case scheduleEffectiveFrom = "schedule_effective_from"
+    }
+}
+
+/// GET/PUT /habits/structure: the user's categories, wholesale, in display
+/// order.
+struct HabitStructureDTO: Codable {
+    let categories: [HabitCategoryDTO]
+}
+
+struct HabitCheckDTO: Codable {
+    let date: String
+    let category: String
+    let subcategory: String
+}
+
+struct HabitNoteDTO: Codable {
+    let date: String
+    let category: String
+    let text: String
+}
+
+struct HabitDaysDTO: Decodable {
+    let checks: [HabitCheckDTO]
+    let notes: [HabitNoteDTO]
+}
+
+/// Body for PUT /habits/days: the server replaces everything in [start, end)
+/// with these rows, like PUT /calendar.
+struct HabitDaysUpdate: Encodable {
+    let start: String
+    let end: String
+    let checks: [HabitCheckDTO]
+    let notes: [HabitNoteDTO]
+}
+
+/// How many stored rows a category's deletion would affect, across all
+/// dates — shown in the delete confirmation.
+struct HabitCategoryStatsDTO: Decodable {
+    let checks: Int
+    let notes: Int
+}
+
 struct BarcodeLookupResult: Decodable {
     let title: String
     let calories: Double?
@@ -228,6 +284,52 @@ struct APIService {
         request.httpBody = try encoder.encode(window)
         let (data, response) = try await URLSession.shared.data(for: request)
         try validate(response, data: data)
+    }
+
+    static func fetchHabitStructure() async throws -> HabitStructureDTO {
+        let url = baseURL.appendingPathComponent("habits/structure")
+        let (data, response) = try await URLSession.shared.data(from: url)
+        try validate(response, data: data)
+        return try decode(HabitStructureDTO.self, from: data)
+    }
+
+    static func saveHabitStructure(_ structure: HabitStructureDTO) async throws {
+        var request = jsonRequest(path: "habits/structure", method: "PUT")
+        request.httpBody = try encoder.encode(structure)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try validate(response, data: data)
+    }
+
+    static func fetchHabitDays(start: String, end: String) async throws -> HabitDaysDTO {
+        var components = URLComponents(
+            url: baseURL.appendingPathComponent("habits/days"),
+            resolvingAgainstBaseURL: false
+        )!
+        components.queryItems = [
+            URLQueryItem(name: "start", value: start),
+            URLQueryItem(name: "end", value: end),
+        ]
+        let (data, response) = try await URLSession.shared.data(from: components.url!)
+        try validate(response, data: data)
+        return try decode(HabitDaysDTO.self, from: data)
+    }
+
+    static func saveHabitDays(_ window: HabitDaysUpdate) async throws {
+        var request = jsonRequest(path: "habits/days", method: "PUT")
+        request.httpBody = try encoder.encode(window)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try validate(response, data: data)
+    }
+
+    static func fetchHabitCategoryStats(name: String) async throws -> HabitCategoryStatsDTO {
+        var components = URLComponents(
+            url: baseURL.appendingPathComponent("habits/category-stats"),
+            resolvingAgainstBaseURL: false
+        )!
+        components.queryItems = [URLQueryItem(name: "name", value: name)]
+        let (data, response) = try await URLSession.shared.data(from: components.url!)
+        try validate(response, data: data)
+        return try decode(HabitCategoryStatsDTO.self, from: data)
     }
 
     static func generateCombo(_ request: ComboGenerateRequest) async throws -> ComboGenerateResponse {

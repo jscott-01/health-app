@@ -83,7 +83,6 @@ extension CalendarView {
                             collapsedGroups.insert(group.name)
                         }
                     }
-                    scheduleHabitsSave()
                 }
             }
             if isEditingHabits {
@@ -329,10 +328,7 @@ extension CalendarView {
             // Emptying a note removes it entirely rather than storing "",
             // so the schedule template (when one applies) comes back the
             // moment the text is gone.
-            set: {
-                habitNotes[target] = $0.isEmpty ? nil : $0
-                scheduleHabitsSave()
-            }
+            set: { habitNotes[target] = $0.isEmpty ? nil : $0 }
         )
     }
 
@@ -482,10 +478,8 @@ extension CalendarView {
                     }
                 } else if isChecked {
                     checkedHabits.remove(key)
-                    scheduleHabitsSave()
                 } else {
                     checkedHabits.insert(key)
-                    scheduleHabitsSave()
                 }
             }
     }

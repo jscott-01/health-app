@@ -29,25 +29,14 @@ struct CalendarView: View {
     @State var currentWeekStart = CalendarView.startOfWeek(for: Date())
     @State private var showingMonthPicker = false
     @State private var calendarTab: CalendarTab = .meals
-    /// Habit tracking state, in-memory for now: the category groups with
-    /// their subcategory columns, and which day/subcategory checkboxes are
-    /// ticked.
-    @State var habitGroups = [
-        // Supplements ships in the default unnamed-column shape: notes hold
-        // the day's plan (the future Set Schedule feature), the single
-        // unnamed checkbox says taken.
-        HabitGroup(name: "Supplements", subcategories: []),
-        HabitGroup(name: "Exercise", subcategories: ["Cardio", "Upper", "Lower", "Core"])
-    ]
-    @State var checkedHabits: Set<HabitCellKey> = []
-    /// Per-day, per-category notes.
-    @State var habitNotes: [HabitNoteKey: String] = [:]
+    /// All persistent habit data plus edit-session selection/clipboard/undo
+    /// state, with didSet-driven backend sync — see HabitsCoordinator. The
+    /// view keeps only UI state below.
+    @StateObject var habits = HabitsCoordinator()
     /// The note the bottom editor bar is editing (normal view only); the
     /// grid cells themselves are read-only previews.
     @State var habitNoteEditTarget: HabitNoteKey?
     @FocusState var noteBarFocused: Bool
-    /// Names of the categories collapsed down to their title column.
-    @State var collapsedGroups: Set<String> = []
     /// Drop-target highlights for the normal-view reorder drags, the habits
     /// counterpart of `dragTargetSlot`.
     @State var dragTargetHabitCategory: String?
@@ -57,16 +46,6 @@ struct CalendarView: View {
     @State var isEditingHabits = false
     /// Which sub-mode the edit session is in; every session opens in Layout.
     @State var habitsEditMode: HabitsEditMode = .layout
-    /// Saved weekly note templates, per category name.
-    @State var habitSchedules: [String: HabitSchedule] = [:]
-    /// Loaded habits day-window, start-of-day inclusive to exclusive. Nil
-    /// until the first successful fetch; saves are skipped until then so a
-    /// failed load can never overwrite stored data with an empty state.
-    @State var habitsLoadedStart: Date?
-    @State var habitsLoadedEnd: Date?
-    /// Debounced-save bookkeeping, mirroring MealPlanningCoordinator's.
-    @State var habitsSavePending = false
-    @State var habitsSaveTask: Task<Void, Never>?
     /// Working copies edited in the Schedule sub-mode (7 texts per
     /// category), seeded from the saved schedules on entry and committed
     /// per category via its Set button.
@@ -93,21 +72,6 @@ struct CalendarView: View {
     /// Message for the duplicate-name warning alert, shown when an add or
     /// rename collides with an existing category/column name.
     @State var duplicateNameWarning: String?
-    /// Habits-edit undo/redo stacks, cleared when the session ends.
-    @State var habitsUndoStack: [HabitsSnapshot] = []
-    @State var habitsRedoStack: [HabitsSnapshot] = []
-    /// Habit cells selected during the edit session, the targets of
-    /// copy/paste/clear.
-    @State var selectedHabitCells: Set<HabitCellKey> = []
-    /// The copied check pattern, and the cells it came from (dashed
-    /// markers); both are edit-session tools like the meals clipboard.
-    @State var habitClipboard: [HabitClipboardCell] = []
-    @State var copiedHabitCells: Set<HabitCellKey> = []
-    /// Note-cell selection and clipboard, the notes-typed lane beside the
-    /// checkbox one.
-    @State var selectedHabitNotes: Set<HabitNoteKey> = []
-    @State var habitNotesClipboard: [HabitNotesClipboardCell] = []
-    @State var copiedHabitNotes: Set<HabitNoteKey> = []
     /// True while edit mode was entered automatically for a Food-tab
     /// recording flow rather than by the user, so it can exit automatically
     /// when the recording completes (and cancel the recording if dismissed).
@@ -977,14 +941,7 @@ struct CalendarView: View {
                 if editing {
                     habitsEditMode = .layout
                 } else {
-                    habitsUndoStack.removeAll()
-                    habitsRedoStack.removeAll()
-                    selectedHabitCells.removeAll()
-                    habitClipboard.removeAll()
-                    copiedHabitCells.removeAll()
-                    selectedHabitNotes.removeAll()
-                    habitNotesClipboard.removeAll()
-                    copiedHabitNotes.removeAll()
+                    habits.endEditSession()
                     scheduleDrafts.removeAll()
                 }
             }
@@ -997,7 +954,7 @@ struct CalendarView: View {
             // reliable moment to land them.
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background {
-                    Task { await flushPendingHabitsSave() }
+                    Task { await habits.flushPendingSave() }
                 }
             }
             .onChange(of: habitsEditMode) { _, mode in
@@ -1031,7 +988,15 @@ struct CalendarView: View {
             // already-loaded buffer still covers it).
             .task(id: currentWeekStart) {
                 await coordinator.loadCalendarWindow(around: currentWeekStart)
-                await loadHabitsWindow(around: currentWeekStart)
+                // A (re)loaded window invalidates window-scoped UI: the
+                // editor bar's target and any Plan drafts describe data
+                // that was just replaced.
+                if await habits.loadWindow(around: currentWeekStart) {
+                    habitNoteEditTarget = nil
+                    if habitsEditMode == .schedule {
+                        reseedScheduleDrafts()
+                    }
+                }
             }
             .onChange(of: currentWeekStart) { _, _ in
                 if !coordinator.selectedSlots.isEmpty {

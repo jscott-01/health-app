@@ -5,11 +5,15 @@ import SwiftUI
 /// `MealPlanningCoordinator`. Views keep only UI state (edit mode, alert
 /// plumbing, schedule drafts, drag and editor-bar targets).
 ///
+/// Everything keys by category/column UUID, so renames touch a single name
+/// field. The wire format is still name-keyed (single-user interim — see
+/// notes/habits-backend-notes.md): `apply` mints IDs and translates day
+/// rows names→IDs on load, `performSave` translates back.
+///
 /// Persistence: a `didSet` on each of the five data stores schedules a
 /// debounced re-save of structure + the loaded day window (guarded by
 /// `isApplyingRemoteData`), so mutation sites never have to remember to
-/// save manually. See notes/habits-backend-notes.md for the single-user
-/// shortcuts the sync shape takes.
+/// save manually.
 @MainActor
 final class HabitsCoordinator: ObservableObject {
     /// Hard cap on subcategory columns per habit group (the counterpart of
@@ -26,13 +30,13 @@ final class HabitsCoordinator: ObservableObject {
     @Published var groups: [HabitGroup] = [
         // Supplements ships in the default unnamed-column shape: notes hold
         // the day's plan, the single unnamed checkbox says taken.
-        HabitGroup(name: "Supplements", subcategories: []),
-        HabitGroup(name: "Exercise", subcategories: ["Cardio", "Upper", "Lower", "Core"]),
+        HabitGroup(name: "Supplements"),
+        HabitGroup(name: "Exercise", subcategories: ["Cardio", "Upper", "Lower", "Core"].map { HabitColumn(name: $0) }),
     ] { didSet { scheduleSave() } }
     @Published var checked: Set<HabitCellKey> = [] { didSet { scheduleSave() } }
     @Published var notes: [HabitNoteKey: String] = [:] { didSet { scheduleSave() } }
-    @Published var schedules: [String: HabitSchedule] = [:] { didSet { scheduleSave() } }
-    @Published var collapsedGroups: Set<String> = [] { didSet { scheduleSave() } }
+    @Published var schedules: [UUID: HabitSchedule] = [:] { didSet { scheduleSave() } }
+    @Published var collapsedGroups: Set<UUID> = [] { didSet { scheduleSave() } }
 
     // MARK: Edit-session state (never saved)
 
@@ -55,12 +59,16 @@ final class HabitsCoordinator: ObservableObject {
         case ignored
     }
 
-    private func key(for date: Date, group: String, subcategory: String) -> HabitCellKey {
-        HabitCellKey(date: Calendar.current.startOfDay(for: date), group: group, subcategory: subcategory)
+    func group(_ id: UUID) -> HabitGroup? {
+        groups.first { $0.id == id }
     }
 
-    private func noteKey(for date: Date, group: String) -> HabitNoteKey {
-        HabitNoteKey(date: Calendar.current.startOfDay(for: date), group: group)
+    private func key(for date: Date, groupID: UUID, columnID: UUID?) -> HabitCellKey {
+        HabitCellKey(date: Calendar.current.startOfDay(for: date), groupID: groupID, columnID: columnID)
+    }
+
+    private func noteKey(for date: Date, groupID: UUID) -> HabitNoteKey {
+        HabitNoteKey(date: Calendar.current.startOfDay(for: date), groupID: groupID)
     }
 
     // MARK: Selection
@@ -97,22 +105,23 @@ final class HabitsCoordinator: ObservableObject {
     // MARK: Copy / paste / clear
 
     /// Every checkbox column in display order, across all groups (an empty
-    /// category contributes its unnamed group-level column).
-    var columnOrder: [(group: String, subcategory: String)] {
+    /// category contributes its unnamed group-level column as nil).
+    var columnOrder: [(groupID: UUID, columnID: UUID?)] {
         groups.flatMap { group in
-            (group.subcategories.isEmpty ? [""] : group.subcategories)
-                .map { (group.name, $0) }
+            group.subcategories.isEmpty
+                ? [(group.id, nil)]
+                : group.subcategories.map { (group.id, $0.id) }
         }
     }
 
-    private func columnIndex(group: String, subcategory: String) -> Int? {
-        columnOrder.firstIndex { $0.group == group && $0.subcategory == subcategory }
+    private func columnIndex(groupID: UUID, columnID: UUID?) -> Int? {
+        columnOrder.firstIndex { $0.groupID == groupID && $0.columnID == columnID }
     }
 
     /// Every group's notes column in display order — the column space for
     /// the notes clipboard.
-    var noteColumnOrder: [String] {
-        groups.map(\.name)
+    var noteColumnOrder: [UUID] {
+        groups.map(\.id)
     }
 
     func setChecked(_ isChecked: Bool, for key: HabitCellKey) {
@@ -142,11 +151,11 @@ final class HabitsCoordinator: ObservableObject {
     func copySelection() {
         let calendar = Calendar.current
         let checkItems: [(date: Date, column: Int, checked: Bool)] = selectedCells.compactMap { key in
-            guard let column = columnIndex(group: key.group, subcategory: key.subcategory) else { return nil }
+            guard let column = columnIndex(groupID: key.groupID, columnID: key.columnID) else { return nil }
             return (key.date, column, checked.contains(key))
         }
         let noteItems: [(date: Date, column: Int, text: String)] = selectedNotes.compactMap { key in
-            guard let column = noteColumnOrder.firstIndex(of: key.group) else { return nil }
+            guard let column = noteColumnOrder.firstIndex(of: key.groupID) else { return nil }
             return (key.date, column, notes[key] ?? "")
         }
         guard !checkItems.isEmpty || !noteItems.isEmpty else { return }
@@ -201,7 +210,7 @@ final class HabitsCoordinator: ObservableObject {
                 }
             } else {
                 let targets: [(date: Date, column: Int)] = selectedCells.compactMap { key in
-                    guard let column = columnIndex(group: key.group, subcategory: key.subcategory) else { return nil }
+                    guard let column = columnIndex(groupID: key.groupID, columnID: key.columnID) else { return nil }
                     return (key.date, column)
                 }
                 if let anchor = targets.min(by: { ($0.date, $0.column) < ($1.date, $1.column) }) {
@@ -211,7 +220,7 @@ final class HabitsCoordinator: ObservableObject {
                         guard weekDates.contains(where: { calendar.isDate($0, inSameDayAs: date) }),
                               column >= 0, column < columnOrder.count else { continue }
                         let target = columnOrder[column]
-                        setChecked(cell.isChecked, for: key(for: date, group: target.group, subcategory: target.subcategory))
+                        setChecked(cell.isChecked, for: key(for: date, groupID: target.groupID, columnID: target.columnID))
                     }
                 }
             }
@@ -223,7 +232,7 @@ final class HabitsCoordinator: ObservableObject {
                 }
             } else {
                 let targets: [(date: Date, column: Int)] = selectedNotes.compactMap { key in
-                    guard let column = noteColumnOrder.firstIndex(of: key.group) else { return nil }
+                    guard let column = noteColumnOrder.firstIndex(of: key.groupID) else { return nil }
                     return (key.date, column)
                 }
                 if let anchor = targets.min(by: { ($0.date, $0.column) < ($1.date, $1.column) }) {
@@ -232,7 +241,7 @@ final class HabitsCoordinator: ObservableObject {
                         let column = anchor.column + cell.columnOffset
                         guard weekDates.contains(where: { calendar.isDate($0, inSameDayAs: date) }),
                               column >= 0, column < noteColumnOrder.count else { continue }
-                        setNote(cell.text, for: noteKey(for: date, group: noteColumnOrder[column]))
+                        setNote(cell.text, for: noteKey(for: date, groupID: noteColumnOrder[column]))
                     }
                 }
             }
@@ -313,29 +322,30 @@ final class HabitsCoordinator: ObservableObject {
         // No insertion animation: the new category lands at the far right,
         // almost always offscreen, and the view's reveal scroll is the
         // actual reveal.
-        groups.append(HabitGroup(name: name, subcategories: []))
+        groups.append(HabitGroup(name: name))
         return .done
     }
 
-    func addSubcategory(to groupName: String, named rawName: String) -> EditOutcome {
+    func addSubcategory(to groupID: UUID, named rawName: String) -> EditOutcome {
         let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let index = groups.firstIndex(where: { $0.name == groupName }),
+        guard let index = groups.firstIndex(where: { $0.id == groupID }),
               !name.isEmpty,
               groups[index].subcategories.count < Self.maxSubcategories
         else { return .ignored }
-        if groups[index].subcategories.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
-            return .rejected("\(groupName) already has a column named \"\(name)\".")
+        if groups[index].subcategories.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
+            return .rejected("\(groups[index].name) already has a column named \"\(name)\".")
         }
         snapshotState()
         let isFirstColumn = groups[index].subcategories.isEmpty
-        withAnimation { groups[index].subcategories.append(name) }
+        let column = HabitColumn(name: name)
+        withAnimation { groups[index].subcategories.append(column) }
         if isFirstColumn {
             // The first add names the category's existing unnamed column,
-            // so its checks migrate to the new name instead of stranding
-            // under the empty-subcategory key.
+            // so its checks migrate from the nil column key to the new
+            // column's ID instead of stranding.
             func rekeyed(_ key: HabitCellKey) -> HabitCellKey {
-                key.group == groupName && key.subcategory == ""
-                    ? HabitCellKey(date: key.date, group: groupName, subcategory: name)
+                key.groupID == groupID && key.columnID == nil
+                    ? HabitCellKey(date: key.date, groupID: groupID, columnID: column.id)
                     : key
             }
             checked = Set(checked.map(rekeyed))
@@ -345,107 +355,73 @@ final class HabitsCoordinator: ObservableObject {
         return .done
     }
 
-    /// Renames a category and re-keys every store that used the old name
-    /// (checks, notes, collapse state, schedule, selection, copied markers).
-    func renameCategory(_ oldName: String, to newName: String) -> EditOutcome {
+    /// Renames a category — a one-field change now that every store keys
+    /// by the group's ID.
+    func renameCategory(_ groupID: UUID, to newName: String) -> EditOutcome {
         let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let index = groups.firstIndex(where: { $0.name == oldName }),
-              !name.isEmpty, name != oldName
+        guard let index = groups.firstIndex(where: { $0.id == groupID }),
+              !name.isEmpty, name != groups[index].name
         else { return .ignored }
-        if groups.contains(where: { $0.name != oldName && $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
+        if groups.contains(where: { $0.id != groupID && $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
             return .rejected("A category named \"\(name)\" already exists.")
         }
         snapshotState()
         withAnimation { groups[index].name = name }
-        checked = Set(checked.map {
-            $0.group == oldName ? HabitCellKey(date: $0.date, group: name, subcategory: $0.subcategory) : $0
-        })
-        notes = Dictionary(uniqueKeysWithValues: notes.map { key, value in
-            (key.group == oldName ? HabitNoteKey(date: key.date, group: name) : key, value)
-        })
-        if collapsedGroups.remove(oldName) != nil {
-            collapsedGroups.insert(name)
-        }
-        if let schedule = schedules.removeValue(forKey: oldName) {
-            schedules[name] = schedule
-        }
-        selectedCells = Set(selectedCells.map {
-            $0.group == oldName ? HabitCellKey(date: $0.date, group: name, subcategory: $0.subcategory) : $0
-        })
-        copiedCells = Set(copiedCells.map {
-            $0.group == oldName ? HabitCellKey(date: $0.date, group: name, subcategory: $0.subcategory) : $0
-        })
-        selectedNotes = Set(selectedNotes.map {
-            $0.group == oldName ? HabitNoteKey(date: $0.date, group: name) : $0
-        })
-        copiedNotes = Set(copiedNotes.map {
-            $0.group == oldName ? HabitNoteKey(date: $0.date, group: name) : $0
-        })
         return .done
     }
 
-    /// Renames a subcategory column, re-keying its checks, selection, and
-    /// copied markers.
-    func renameSubcategory(in groupName: String, from oldName: String, to newName: String) -> EditOutcome {
+    /// Renames a subcategory column — likewise just the name field.
+    func renameSubcategory(in groupID: UUID, columnID: UUID, to newName: String) -> EditOutcome {
         let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let index = groups.firstIndex(where: { $0.name == groupName }),
-              let subIndex = groups[index].subcategories.firstIndex(of: oldName),
-              !name.isEmpty, name != oldName
+        guard let index = groups.firstIndex(where: { $0.id == groupID }),
+              let subIndex = groups[index].subcategories.firstIndex(where: { $0.id == columnID }),
+              !name.isEmpty, name != groups[index].subcategories[subIndex].name
         else { return .ignored }
-        if groups[index].subcategories.contains(where: { $0 != oldName && $0.caseInsensitiveCompare(name) == .orderedSame }) {
-            return .rejected("\(groupName) already has a column named \"\(name)\".")
+        if groups[index].subcategories.contains(where: { $0.id != columnID && $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
+            return .rejected("\(groups[index].name) already has a column named \"\(name)\".")
         }
         snapshotState()
-        withAnimation { groups[index].subcategories[subIndex] = name }
-        func rekeyed(_ key: HabitCellKey) -> HabitCellKey {
-            key.group == groupName && key.subcategory == oldName
-                ? HabitCellKey(date: key.date, group: groupName, subcategory: name)
-                : key
-        }
-        checked = Set(checked.map(rekeyed))
-        selectedCells = Set(selectedCells.map(rekeyed))
-        copiedCells = Set(copiedCells.map(rekeyed))
+        withAnimation { groups[index].subcategories[subIndex].name = name }
         return .done
     }
 
-    func removeSubcategory(_ subcategory: String, from groupName: String) {
-        guard let index = groups.firstIndex(where: { $0.name == groupName }) else { return }
+    func removeSubcategory(_ columnID: UUID, from groupID: UUID) {
+        guard let index = groups.firstIndex(where: { $0.id == groupID }) else { return }
         snapshotState()
-        withAnimation { groups[index].subcategories.removeAll { $0 == subcategory } }
+        withAnimation { groups[index].subcategories.removeAll { $0.id == columnID } }
         // Drop the column's checks so a later same-named column starts clean.
         // Removing the last named column reverts the category to its
         // unnamed single-column state: the notes column, collapse state,
         // and note selection all persist because the category's shape
-        // doesn't change — only the column's name and checks go.
-        checked = checked.filter { $0.group != groupName || $0.subcategory != subcategory }
-        selectedCells = selectedCells.filter { $0.group != groupName || $0.subcategory != subcategory }
-        copiedCells = copiedCells.filter { $0.group != groupName || $0.subcategory != subcategory }
+        // doesn't change — only the column and its checks go.
+        checked = checked.filter { $0.columnID != columnID }
+        selectedCells = selectedCells.filter { $0.columnID != columnID }
+        copiedCells = copiedCells.filter { $0.columnID != columnID }
     }
 
-    func removeCategory(_ groupName: String) {
+    func removeCategory(_ groupID: UUID) {
         snapshotState()
-        withAnimation { groups.removeAll { $0.name == groupName } }
-        checked = checked.filter { $0.group != groupName }
-        notes = notes.filter { $0.key.group != groupName }
-        selectedCells = selectedCells.filter { $0.group != groupName }
-        copiedCells = copiedCells.filter { $0.group != groupName }
-        selectedNotes = selectedNotes.filter { $0.group != groupName }
-        copiedNotes = copiedNotes.filter { $0.group != groupName }
-        collapsedGroups.remove(groupName)
-        schedules.removeValue(forKey: groupName)
+        withAnimation { groups.removeAll { $0.id == groupID } }
+        checked = checked.filter { $0.groupID != groupID }
+        notes = notes.filter { $0.key.groupID != groupID }
+        selectedCells = selectedCells.filter { $0.groupID != groupID }
+        copiedCells = copiedCells.filter { $0.groupID != groupID }
+        selectedNotes = selectedNotes.filter { $0.groupID != groupID }
+        copiedNotes = copiedNotes.filter { $0.groupID != groupID }
+        collapsedGroups.remove(groupID)
+        schedules.removeValue(forKey: groupID)
     }
 
     // MARK: Reordering (normal view)
 
     /// Moves the dragged category into the target's position; everything
     /// between them shifts one slot toward the gap. Order is presentation
-    /// only — every store is keyed by name — so nothing re-keys, and no
-    /// undo snapshot: these run outside the edit session, and dragging
-    /// back is the undo.
-    func moveCategory(named name: String, toPositionOf targetName: String) -> Bool {
-        guard name != targetName,
-              let from = groups.firstIndex(where: { $0.name == name }),
-              let to = groups.firstIndex(where: { $0.name == targetName })
+    /// only, so nothing re-keys, and no undo snapshot: these run outside
+    /// the edit session, and dragging back is the undo.
+    func moveCategory(_ groupID: UUID, toPositionOf targetID: UUID) -> Bool {
+        guard groupID != targetID,
+              let from = groups.firstIndex(where: { $0.id == groupID }),
+              let to = groups.firstIndex(where: { $0.id == targetID })
         else { return false }
         withAnimation {
             let moved = groups.remove(at: from)
@@ -455,11 +431,11 @@ final class HabitsCoordinator: ObservableObject {
     }
 
     /// Same move, for a subcategory column within its own group.
-    func moveSubcategory(in groupName: String, named name: String, toPositionOf targetName: String) -> Bool {
-        guard name != targetName,
-              let groupIndex = groups.firstIndex(where: { $0.name == groupName }),
-              let from = groups[groupIndex].subcategories.firstIndex(of: name),
-              let to = groups[groupIndex].subcategories.firstIndex(of: targetName)
+    func moveSubcategory(in groupID: UUID, columnID: UUID, toPositionOf targetID: UUID) -> Bool {
+        guard columnID != targetID,
+              let groupIndex = groups.firstIndex(where: { $0.id == groupID }),
+              let from = groups[groupIndex].subcategories.firstIndex(where: { $0.id == columnID }),
+              let to = groups[groupIndex].subcategories.firstIndex(where: { $0.id == targetID })
         else { return false }
         withAnimation {
             let moved = groups[groupIndex].subcategories.remove(at: from)
@@ -471,20 +447,20 @@ final class HabitsCoordinator: ObservableObject {
     // MARK: Schedules
 
     /// The saved template texts for a group, or a blank week if none.
-    func savedScheduleTexts(for group: String) -> [String] {
-        schedules[group]?.texts ?? Array(repeating: "", count: 7)
+    func savedScheduleTexts(for groupID: UUID) -> [String] {
+        schedules[groupID]?.texts ?? Array(repeating: "", count: 7)
     }
 
     /// Commits a draft. An all-blank draft removes the schedule outright.
     /// Effective from the real current week — not the visible one — so
     /// past weeks never pick up template text retroactively.
-    func setSchedule(for group: String, texts: [String]) {
-        guard texts != savedScheduleTexts(for: group) else { return }
+    func setSchedule(for groupID: UUID, texts: [String]) {
+        guard texts != savedScheduleTexts(for: groupID) else { return }
         snapshotState()
         if texts.allSatisfy(\.isEmpty) {
-            schedules.removeValue(forKey: group)
+            schedules.removeValue(forKey: groupID)
         } else {
-            schedules[group] = HabitSchedule(
+            schedules[groupID] = HabitSchedule(
                 texts: texts,
                 effectiveFrom: CalendarView.startOfWeek(for: Date())
             )
@@ -493,8 +469,8 @@ final class HabitsCoordinator: ObservableObject {
 
     /// The template text a date's note cell falls back to when it has no
     /// stored note, or nil when no schedule applies.
-    func scheduleText(for date: Date, group: String) -> String? {
-        guard let schedule = schedules[group], date >= schedule.effectiveFrom else { return nil }
+    func scheduleText(for date: Date, groupID: UUID) -> String? {
+        guard let schedule = schedules[groupID], date >= schedule.effectiveFrom else { return nil }
         let index = Self.weekdayIndex(of: date)
         guard !schedule.texts[index].isEmpty else { return nil }
         return schedule.texts[index]
@@ -513,7 +489,8 @@ final class HabitsCoordinator: ObservableObject {
     // Same idiom as MealPlanningCoordinator: structure (categories, order,
     // collapse, schedules) is fetched once and PUT wholesale; day data
     // (checks, notes) is windowed around the visible week and PUT as a
-    // range replacement.
+    // range replacement. The wire format is name-keyed, so both directions
+    // translate at this boundary.
 
     /// Loaded day-window, start-of-day inclusive to exclusive. Nil until
     /// the first successful fetch; saves are skipped until then so a failed
@@ -584,38 +561,63 @@ final class HabitsCoordinator: ObservableObject {
         // An empty server structure means first run: keep the in-code
         // defaults, which persist on the first edit.
         if !structure.categories.isEmpty {
-            groups = structure.categories.map {
-                HabitGroup(name: $0.name, subcategories: $0.subcategories)
-            }
-            collapsedGroups = Set(structure.categories.filter(\.collapsed).map(\.name))
-            var loadedSchedules: [String: HabitSchedule] = [:]
-            for category in structure.categories {
-                guard let texts = category.schedule, texts.count == 7,
-                      let fromString = category.scheduleEffectiveFrom,
-                      let from = Self.dayFormatter.date(from: fromString)
-                else { continue }
-                loadedSchedules[category.name] = HabitSchedule(
-                    texts: texts,
-                    effectiveFrom: calendar.startOfDay(for: from)
+            groups = structure.categories.map { category in
+                HabitGroup(
+                    name: category.name,
+                    subcategories: category.subcategories.map { HabitColumn(name: $0) }
                 )
             }
+            var collapsed: Set<UUID> = []
+            var loadedSchedules: [UUID: HabitSchedule] = [:]
+            for (category, group) in zip(structure.categories, groups) {
+                if category.collapsed {
+                    collapsed.insert(group.id)
+                }
+                if let texts = category.schedule, texts.count == 7,
+                   let fromString = category.scheduleEffectiveFrom,
+                   let from = Self.dayFormatter.date(from: fromString) {
+                    loadedSchedules[group.id] = HabitSchedule(
+                        texts: texts,
+                        effectiveFrom: calendar.startOfDay(for: from)
+                    )
+                }
+            }
+            collapsedGroups = collapsed
             schedules = loadedSchedules
+        }
+        // Name → ID lookup for the day rows. Rows naming a category or
+        // column that no longer exists can't be keyed and are dropped —
+        // within the loaded window they'll be purged by the next save.
+        var groupsByName: [String: HabitGroup] = [:]
+        for group in groups {
+            groupsByName[group.name] = group
+        }
+        func cellKey(category: String, subcategory: String, date: Date) -> HabitCellKey? {
+            guard let group = groupsByName[category] else { return nil }
+            if subcategory.isEmpty {
+                return HabitCellKey(date: date, groupID: group.id, columnID: nil)
+            }
+            guard let column = group.subcategories.first(where: { $0.name == subcategory }) else { return nil }
+            return HabitCellKey(date: date, groupID: group.id, columnID: column.id)
         }
         var loadedChecks: Set<HabitCellKey> = []
         for check in days.checks {
-            guard let day = Self.dayFormatter.date(from: check.date) else { continue }
-            loadedChecks.insert(HabitCellKey(
-                date: calendar.startOfDay(for: day),
-                group: check.category,
-                subcategory: check.subcategory
-            ))
+            guard let day = Self.dayFormatter.date(from: check.date),
+                  let key = cellKey(
+                      category: check.category,
+                      subcategory: check.subcategory,
+                      date: calendar.startOfDay(for: day)
+                  )
+            else { continue }
+            loadedChecks.insert(key)
         }
         checked = loadedChecks
         var loadedNotes: [HabitNoteKey: String] = [:]
         for note in days.notes {
             guard !note.text.isEmpty,
-                  let day = Self.dayFormatter.date(from: note.date) else { continue }
-            loadedNotes[HabitNoteKey(date: calendar.startOfDay(for: day), group: note.category)] = note.text
+                  let day = Self.dayFormatter.date(from: note.date),
+                  let group = groupsByName[note.category] else { continue }
+            loadedNotes[HabitNoteKey(date: calendar.startOfDay(for: day), groupID: group.id)] = note.text
         }
         notes = loadedNotes
         // Session state referencing the replaced data — old snapshots
@@ -649,13 +651,22 @@ final class HabitsCoordinator: ObservableObject {
     private func performSave() async {
         guard let start = loadedStart, let end = loadedEnd else { return }
         savePending = false
+        // ID → name translation back to the wire format.
+        var groupNames: [UUID: String] = [:]
+        var columnNames: [UUID: String] = [:]
+        for group in groups {
+            groupNames[group.id] = group.name
+            for column in group.subcategories {
+                columnNames[column.id] = column.name
+            }
+        }
         let structure = HabitStructureDTO(categories: groups.map { group in
             HabitCategoryDTO(
                 name: group.name,
-                subcategories: group.subcategories,
-                collapsed: collapsedGroups.contains(group.name),
-                schedule: schedules[group.name]?.texts,
-                scheduleEffectiveFrom: schedules[group.name].map {
+                subcategories: group.subcategories.map(\.name),
+                collapsed: collapsedGroups.contains(group.id),
+                schedule: schedules[group.id]?.texts,
+                scheduleEffectiveFrom: schedules[group.id].map {
                     Self.dayFormatter.string(from: $0.effectiveFrom)
                 }
             )
@@ -665,20 +676,26 @@ final class HabitsCoordinator: ObservableObject {
             end: Self.dayFormatter.string(from: end),
             checks: checked
                 .filter { $0.date >= start && $0.date < end }
-                .map {
-                    HabitCheckDTO(
-                        date: Self.dayFormatter.string(from: $0.date),
-                        category: $0.group,
-                        subcategory: $0.subcategory
+                .compactMap { key in
+                    guard let category = groupNames[key.groupID] else { return nil }
+                    let subcategory = key.columnID.flatMap { columnNames[$0] }
+                    // A named column whose name can't resolve no longer
+                    // exists; drop the row rather than mislabel it.
+                    if key.columnID != nil && subcategory == nil { return nil }
+                    return HabitCheckDTO(
+                        date: Self.dayFormatter.string(from: key.date),
+                        category: category,
+                        subcategory: subcategory ?? ""
                     )
                 },
             notes: notes
                 .filter { !$0.value.isEmpty && $0.key.date >= start && $0.key.date < end }
-                .map {
-                    HabitNoteDTO(
-                        date: Self.dayFormatter.string(from: $0.key.date),
-                        category: $0.key.group,
-                        text: $0.value
+                .compactMap { entry in
+                    guard let category = groupNames[entry.key.groupID] else { return nil }
+                    return HabitNoteDTO(
+                        date: Self.dayFormatter.string(from: entry.key.date),
+                        category: category,
+                        text: entry.value
                     )
                 }
         )

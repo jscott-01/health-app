@@ -39,7 +39,7 @@ struct CalendarView: View {
     @FocusState var noteBarFocused: Bool
     /// Drop-target highlights for the normal-view reorder drags, the habits
     /// counterpart of `dragTargetSlot`.
-    @State var dragTargetHabitCategory: String?
+    @State var dragTargetHabitCategory: UUID?
     @State var dragTargetHabitColumn: DraggedHabitColumn?
     /// True while the Habits tab's edit session (adding/removing categories
     /// and subcategory columns) is active.
@@ -49,9 +49,9 @@ struct CalendarView: View {
     /// Working copies edited in the Schedule sub-mode (7 texts per
     /// category), seeded from the saved schedules on entry and committed
     /// per category via its Set button.
-    @State var scheduleDrafts: [String: [String]] = [:]
+    @State var scheduleDrafts: [UUID: [String]] = [:]
     /// The category awaiting a new column name via the add-column alert.
-    @State var addingSubcategoryToGroup: String?
+    @State var addingSubcategoryToGroup: UUID?
     @State var newSubcategoryName = ""
     @State var showingAddCategory = false
     @State var newCategoryName = ""
@@ -59,15 +59,15 @@ struct CalendarView: View {
     /// all-time row counts its deletion would affect (fetched just before
     /// the alert shows; nil when the fetch failed, falling back to the
     /// generic warning).
-    @State var categoryPendingRemoval: String?
+    @State var categoryPendingRemoval: UUID?
     @State var categoryRemovalStats: HabitCategoryStatsDTO?
     /// A just-added category the horizontal scroll should slide over to —
     /// otherwise a new category can land offscreen with no visible effect.
     @State var pendingCategoryScroll: String?
     /// Rename-in-place: tapping a title while editing opens an alert
     /// prefilled with the current name.
-    @State var renamingCategory: String?
-    @State var renamingSubcategory: (group: String, name: String)?
+    @State var renamingCategory: UUID?
+    @State var renamingSubcategory: (groupID: UUID, columnID: UUID)?
     @State var renameText = ""
     /// Message for the duplicate-name warning alert, shown when an add or
     /// rename collides with an existing category/column name.

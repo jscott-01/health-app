@@ -1,7 +1,7 @@
 import SwiftUI
 
 // The habits grid and its edit-mode chrome; state logic lives in
-// CalendarView+Habits.swift.
+// HabitsCoordinator, view-side helpers in CalendarView+Habits.swift.
 extension CalendarView {
     /// One category's stretch of the header row: its collapse-toggling
     /// title, then the subcategory column names, then (in Layout mode) an
@@ -15,7 +15,7 @@ extension CalendarView {
         // off — `collapsedGroups` is deliberately left untouched so the
         // pre-edit view returns when the session ends.
         let isCollapsible = !isEditingHabits
-        let isCollapsed = isCollapsible && collapsedGroups.contains(group.name)
+        let isCollapsed = isCollapsible && collapsedGroups.contains(group.id)
         let titleLabel = HStack(spacing: 4) {
             Text(group.name)
                 .font(isRegularWidth ? .subheadline : .caption)
@@ -52,7 +52,7 @@ extension CalendarView {
                 if isCellsHabitsMode {
                     // The notes column's bubble, beside the title it sits
                     // under. Every category has a notes column now.
-                    GroupSelectIndicator(state: noteColumnSelectionState(for: group.name))
+                    GroupSelectIndicator(state: noteColumnSelectionState(for: group.id))
                         .transition(.opacity)
                 }
             }
@@ -64,7 +64,7 @@ extension CalendarView {
                 // Reorder drop-target wash, matching the meals slots'
                 // targeted feedback.
                 RoundedRectangle(cornerRadius: 8)
-                    .fill(Color.blue.opacity(dragTargetHabitCategory == group.name ? 0.12 : 0))
+                    .fill(Color.blue.opacity(dragTargetHabitCategory == group.id ? 0.12 : 0))
             )
             .contentShape(Rectangle())
             .onTapGesture {
@@ -72,15 +72,15 @@ extension CalendarView {
                 // under the title. Normal view: collapse/expand.
                 if isLayoutHabitsMode {
                     renameText = group.name
-                    renamingCategory = group.name
+                    renamingCategory = group.id
                 } else if isCellsHabitsMode {
-                    toggleNoteColumnSelection(for: group.name)
+                    toggleNoteColumnSelection(for: group.id)
                 } else if isCollapsible {
                     withAnimation {
                         if isCollapsed {
-                            collapsedGroups.remove(group.name)
+                            collapsedGroups.remove(group.id)
                         } else {
-                            collapsedGroups.insert(group.name)
+                            collapsedGroups.insert(group.id)
                         }
                     }
                 }
@@ -92,14 +92,14 @@ extension CalendarView {
                 // on another title moves it into that position. Inert while
                 // editing, where taps already carry mode-specific meanings.
                 titleColumn
-                    .draggable(DraggedHabitCategory(name: group.name))
+                    .draggable(DraggedHabitCategory(id: group.id))
                     .dropDestination(for: DraggedHabitCategory.self) { items, _ in
                         guard let dragged = items.first else { return false }
-                        return moveCategory(named: dragged.name, toPositionOf: group.name)
+                        return moveCategory(dragged.id, toPositionOf: group.id)
                     } isTargeted: { targeted in
                         if targeted {
-                            dragTargetHabitCategory = group.name
-                        } else if dragTargetHabitCategory == group.name {
+                            dragTargetHabitCategory = group.id
+                        } else if dragTargetHabitCategory == group.id {
                             dragTargetHabitCategory = nil
                         }
                     }
@@ -114,14 +114,14 @@ extension CalendarView {
                     Group {
                         if isLayoutHabitsMode {
                             Button {
-                                addingSubcategoryToGroup = group.name
+                                addingSubcategoryToGroup = group.id
                             } label: {
                                 Image(systemName: "plus.circle.fill")
                                     .foregroundStyle(.blue)
                             }
                             .buttonStyle(.plain)
                         } else if isCellsHabitsMode {
-                            GroupSelectIndicator(state: columnSelectionState(group: group.name, subcategory: ""))
+                            GroupSelectIndicator(state: columnSelectionState(groupID: group.id, columnID: nil))
                                 .transition(.opacity)
                         } else {
                             Color.clear
@@ -133,13 +133,13 @@ extension CalendarView {
                     .contentShape(Rectangle())
                     .onTapGesture {
                         guard isCellsHabitsMode else { return }
-                        toggleColumnSelection(group: group.name, subcategory: "")
+                        toggleColumnSelection(groupID: group.id, columnID: nil)
                     }
                 }
-                ForEach(visibleSubcategories(of: group), id: \.self) { subcategory in
-                    let columnRef = DraggedHabitColumn(group: group.name, subcategory: subcategory)
+                ForEach(visibleSubcategories(of: group)) { column in
+                    let columnRef = DraggedHabitColumn(groupID: group.id, columnID: column.id)
                     let columnHeader = HStack(spacing: 3) {
-                        Text(subcategory)
+                        Text(column.name)
                             .font(isRegularWidth ? .subheadline : .caption)
                             .fontWeight(.semibold)
                             .foregroundStyle(.secondary)
@@ -147,7 +147,7 @@ extension CalendarView {
                             .minimumScaleFactor(0.7)
                         if isCellsHabitsMode {
                             // Column bubble, as on the meal headers.
-                            GroupSelectIndicator(state: columnSelectionState(group: group.name, subcategory: subcategory))
+                            GroupSelectIndicator(state: columnSelectionState(groupID: group.id, columnID: column.id))
                                 .transition(.opacity)
                         }
                     }
@@ -168,10 +168,10 @@ extension CalendarView {
                     .contentShape(Rectangle())
                     .onTapGesture {
                         if isLayoutHabitsMode {
-                            renameText = subcategory
-                            renamingSubcategory = (group.name, subcategory)
+                            renameText = column.name
+                            renamingSubcategory = (group.id, column.id)
                         } else if isCellsHabitsMode {
-                            toggleColumnSelection(group: group.name, subcategory: subcategory)
+                            toggleColumnSelection(groupID: group.id, columnID: column.id)
                         }
                     }
                     if isEditingHabits {
@@ -182,8 +182,8 @@ extension CalendarView {
                         columnHeader
                             .draggable(columnRef)
                             .dropDestination(for: DraggedHabitColumn.self) { items, _ in
-                                guard let dragged = items.first, dragged.group == group.name else { return false }
-                                return moveSubcategory(in: group.name, named: dragged.subcategory, toPositionOf: subcategory)
+                                guard let dragged = items.first, dragged.groupID == group.id else { return false }
+                                return moveSubcategory(in: group.id, columnID: dragged.columnID, toPositionOf: column.id)
                             } isTargeted: { targeted in
                                 if targeted {
                                     dragTargetHabitColumn = columnRef
@@ -198,7 +198,7 @@ extension CalendarView {
                     // Trailing + adds another named column; an unnamed
                     // column's naming + lives in its own header slot above.
                     Button {
-                        addingSubcategoryToGroup = group.name
+                        addingSubcategoryToGroup = group.id
                     } label: {
                         Image(systemName: "plus.circle.fill")
                             .foregroundStyle(.blue)
@@ -236,13 +236,13 @@ extension CalendarView {
     /// primary; with none, the schedule template shows dimmed (a stored
     /// note wins while it exists; deleting it in the bar restores the
     /// template, since emptied notes are removed rather than kept as "").
-    func habitNoteCell(for date: Date, group: String) -> some View {
-        let key = habitNoteKey(for: date, group: group)
+    func habitNoteCell(for date: Date, group: HabitGroup) -> some View {
+        let key = habitNoteKey(for: date, groupID: group.id)
         let isSelected = selectedHabitNotes.contains(key)
         let isCopied = copiedHabitNotes.contains(key)
         let stored = habitNotes[key]
-        let template = stored == nil ? scheduleText(for: date, group: group) : nil
-        let columnWidth = habitCategoryColumnWidth(for: group)
+        let template = stored == nil ? scheduleText(for: date, groupID: group.id) : nil
+        let columnWidth = habitCategoryColumnWidth(for: group.name)
         // Constant box width for every category — the column grows with
         // longer names to fit the title, but note boxes shouldn't inherit
         // that; name length and note space are unrelated.
@@ -319,8 +319,8 @@ extension CalendarView {
         if isScheduleHabitsMode {
             let dayIndex = weekdayIndex(of: target.date)
             return Binding(
-                get: { scheduleDrafts[target.group]?[dayIndex] ?? "" },
-                set: { scheduleDrafts[target.group, default: Array(repeating: "", count: 7)][dayIndex] = $0 }
+                get: { scheduleDrafts[target.groupID]?[dayIndex] ?? "" },
+                set: { scheduleDrafts[target.groupID, default: Array(repeating: "", count: 7)][dayIndex] = $0 }
             )
         }
         return Binding(
@@ -344,7 +344,7 @@ extension CalendarView {
                 TextField(
                     isScheduleHabitsMode
                         ? "Plan"
-                        : (scheduleText(for: target.date, group: target.group) ?? "Notes"),
+                        : (scheduleText(for: target.date, groupID: target.groupID) ?? "Notes"),
                     text: noteBarBinding(for: target),
                     axis: .vertical
                 )
@@ -373,12 +373,12 @@ extension CalendarView {
     /// One weekday's template text in the Plan sub-mode: a read-only
     /// preview like the note cells, tapping which opens the editor bar
     /// bound to the category's draft — never to any actual week's notes.
-    func scheduleDraftCell(for date: Date, group: String) -> some View {
-        let key = habitNoteKey(for: date, group: group)
-        let columnWidth = habitCategoryColumnWidth(for: group)
+    func scheduleDraftCell(for date: Date, group: HabitGroup) -> some View {
+        let key = habitNoteKey(for: date, groupID: group.id)
+        let columnWidth = habitCategoryColumnWidth(for: group.name)
         // Same constant box width as the note cells.
         let boxWidth = habitCategoryColumnBaseWidth - 8
-        return Text(scheduleDrafts[group]?[weekdayIndex(of: date)] ?? "")
+        return Text(scheduleDrafts[group.id]?[weekdayIndex(of: date)] ?? "")
             .font(isRegularWidth ? .subheadline : .caption)
             .foregroundStyle(Color.primary)
             .lineLimit(3)
@@ -411,19 +411,19 @@ extension CalendarView {
     func collapsedHabitSummary(for date: Date, group: HabitGroup) -> some View {
         let dotSize: CGFloat = isRegularWidth ? 10 : 8
         let spacing: CGFloat = isRegularWidth ? 6 : 5
-        // An empty category tracks a single group-level checkbox (keyed by
-        // the empty subcategory), so its collapsed view is a single dot.
-        let subcategories = visibleSubcategories(of: group)
-        let shown = subcategories.isEmpty ? [""] : subcategories
+        // An empty category tracks a single unnamed checkbox (nil column),
+        // so its collapsed view is a single dot.
+        let columns = visibleSubcategories(of: group)
+        let shown: [UUID?] = columns.isEmpty ? [nil] : columns.map(\.id)
         let rows = stride(from: 0, to: shown.count, by: 3).map {
             Array(shown[$0..<min($0 + 3, shown.count)])
         }
         return VStack(spacing: spacing) {
             ForEach(rows.indices, id: \.self) { rowIndex in
                 HStack(spacing: spacing) {
-                    ForEach(rows[rowIndex], id: \.self) { subcategory in
+                    ForEach(rows[rowIndex], id: \.self) { columnID in
                         let isChecked = checkedHabits.contains(
-                            habitKey(for: date, group: group.name, subcategory: subcategory)
+                            habitKey(for: date, groupID: group.id, columnID: columnID)
                         )
                         Group {
                             if isChecked {
@@ -442,8 +442,8 @@ extension CalendarView {
         .frame(width: habitCategoryColumnWidth(for: group.name), height: slotHeight)
     }
 
-    func habitCheckboxCell(for date: Date, group: String, subcategory: String) -> some View {
-        let key = habitKey(for: date, group: group, subcategory: subcategory)
+    func habitCheckboxCell(for date: Date, groupID: UUID, columnID: UUID?) -> some View {
+        let key = habitKey(for: date, groupID: groupID, columnID: columnID)
         let isChecked = checkedHabits.contains(key)
         let isSelected = selectedHabitCells.contains(key)
         let isCopied = copiedHabitCells.contains(key)
@@ -505,13 +505,13 @@ extension CalendarView {
                 // Schedule mode shows only the weekly template draft —
                 // checkbox columns hide, and this cell edits the recurring
                 // plan, never the week's own notes.
-                scheduleDraftCell(for: date, group: group.name)
-            } else if !isEditingHabits, collapsedGroups.contains(group.name) {
+                scheduleDraftCell(for: date, group: group)
+            } else if !isEditingHabits, collapsedGroups.contains(group.id) {
                 if group.subcategories.count <= 1 {
                     // A single column — named or still unnamed — collapses
                     // to the live checkbox itself, labeled by the category
                     // title above it, rather than a read-only summary dot.
-                    habitCheckboxCell(for: date, group: group.name, subcategory: group.subcategories.first ?? "")
+                    habitCheckboxCell(for: date, groupID: group.id, columnID: group.subcategories.first?.id)
                         .frame(width: habitCategoryColumnWidth(for: group.name))
                 } else {
                     collapsedHabitSummary(for: date, group: group)
@@ -519,11 +519,14 @@ extension CalendarView {
             } else {
                 // Every category renders the same shape: notes column plus
                 // its check columns — a brand-new category's single column
-                // is simply unnamed (the empty subcategory key) until the
-                // first add names it.
-                habitNoteCell(for: date, group: group.name)
-                ForEach(group.subcategories.isEmpty ? [""] : visibleSubcategories(of: group), id: \.self) { subcategory in
-                    habitCheckboxCell(for: date, group: group.name, subcategory: subcategory)
+                // is simply unnamed (a nil column ID) until the first add
+                // names it.
+                habitNoteCell(for: date, group: group)
+                let columnIDs: [UUID?] = group.subcategories.isEmpty
+                    ? [nil]
+                    : visibleSubcategories(of: group).map(\.id)
+                ForEach(columnIDs, id: \.self) { columnID in
+                    habitCheckboxCell(for: date, groupID: group.id, columnID: columnID)
                 }
                 if isLayoutHabitsMode && !group.subcategories.isEmpty
                     && group.subcategories.count < CalendarView.maxHabitSubcategories {
@@ -548,7 +551,7 @@ extension CalendarView {
                     // Category removal, under the title column — two points
                     // larger than the column ✕s to mark the bigger action.
                     Button {
-                        requestCategoryRemoval(group.name)
+                        requestCategoryRemoval(group.id)
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: isRegularWidth ? 20 : 18))
@@ -556,9 +559,9 @@ extension CalendarView {
                     }
                     .buttonStyle(.plain)
                     .frame(width: habitCategoryColumnWidth(for: group.name), height: headerRowHeight)
-                    ForEach(visibleSubcategories(of: group), id: \.self) { subcategory in
+                    ForEach(visibleSubcategories(of: group)) { column in
                         Button {
-                            removeSubcategory(subcategory, from: group.name)
+                            removeSubcategory(column.id, from: group.id)
                         } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.system(size: isRegularWidth ? 18 : 16))
@@ -595,9 +598,9 @@ extension CalendarView {
     var habitScheduleSetRow: some View {
         HStack(spacing: habitGroupSpacing) {
             ForEach(habitGroups) { group in
-                let isDirty = scheduleDraftIsDirty(for: group.name)
+                let isDirty = scheduleDraftIsDirty(for: group.id)
                 Button("Set") {
-                    withAnimation { setSchedule(for: group.name) }
+                    withAnimation { setSchedule(for: group.id) }
                 }
                 .font(isRegularWidth ? .body : .subheadline)
                 .fontWeight(.semibold)
@@ -613,7 +616,8 @@ extension CalendarView {
 
     /// The habits-edit alert chain, hung on an invisible background anchor
     /// both to keep them together and to keep the body's modifier chain
-    /// small enough for the type-checker.
+    /// small enough for the type-checker. Alert states hold IDs; titles
+    /// look the names up at presentation time.
     var habitEditAlerts: some View {
         Color.clear
             .alert(
@@ -626,8 +630,8 @@ extension CalendarView {
                 TextField("Name", text: $renameText)
                     .autocorrectionDisabled()
                 Button("Save") {
-                    if let old = renamingCategory {
-                        renameCategory(old, to: renameText)
+                    if let groupID = renamingCategory {
+                        renameCategory(groupID, to: renameText)
                     }
                     renameText = ""
                 }
@@ -644,7 +648,7 @@ extension CalendarView {
                     .autocorrectionDisabled()
                 Button("Save") {
                     if let target = renamingSubcategory {
-                        renameSubcategory(in: target.group, from: target.name, to: renameText)
+                        renameSubcategory(in: target.groupID, columnID: target.columnID, to: renameText)
                     }
                     renameText = ""
                 }
@@ -657,7 +661,7 @@ extension CalendarView {
                 Button("Cancel", role: .cancel) { newCategoryName = "" }
             }
             .alert(
-                "Add \(addingSubcategoryToGroup ?? "") Column",
+                "Add \(addingSubcategoryToGroup.flatMap { habits.group($0)?.name } ?? "") Column",
                 isPresented: Binding(
                     get: { addingSubcategoryToGroup != nil },
                     set: { if !$0 { addingSubcategoryToGroup = nil } }
@@ -666,22 +670,22 @@ extension CalendarView {
                 TextField("Name", text: $newSubcategoryName)
                     .autocorrectionDisabled()
                 Button("Add") {
-                    if let group = addingSubcategoryToGroup {
-                        addSubcategory(to: group)
+                    if let groupID = addingSubcategoryToGroup {
+                        addSubcategory(to: groupID)
                     }
                 }
                 Button("Cancel", role: .cancel) { newSubcategoryName = "" }
             }
             .alert(
-                "Remove \(categoryPendingRemoval ?? "")?",
+                "Remove \(categoryPendingRemoval.flatMap { habits.group($0)?.name } ?? "")?",
                 isPresented: Binding(
                     get: { categoryPendingRemoval != nil },
                     set: { if !$0 { categoryPendingRemoval = nil } }
                 )
             ) {
                 Button("Remove", role: .destructive) {
-                    if let group = categoryPendingRemoval {
-                        removeCategory(group)
+                    if let groupID = categoryPendingRemoval {
+                        removeCategory(groupID)
                     }
                 }
                 Button("Cancel", role: .cancel) {}

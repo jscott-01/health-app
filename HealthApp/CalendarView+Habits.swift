@@ -3,7 +3,8 @@ import SwiftUI
 // The view-side habits layer: layout metrics, week-scoped key building,
 // alert plumbing, and thin same-named bridges onto HabitsCoordinator so
 // the grid code (CalendarView+HabitsGrid.swift) reads naturally. All data
-// mutation and persistence lives in the coordinator.
+// mutation and persistence lives in the coordinator; everything keys by
+// category/column UUID.
 extension CalendarView {
     static let maxHabitSubcategories = HabitsCoordinator.maxSubcategories
     static let maxHabitCategories = HabitsCoordinator.maxCategories
@@ -11,7 +12,7 @@ extension CalendarView {
     // MARK: Coordinator bridges
 
     var habitGroups: [HabitGroup] { habits.groups }
-    var habitSchedules: [String: HabitSchedule] { habits.schedules }
+    var habitSchedules: [UUID: HabitSchedule] { habits.schedules }
     var habitsUndoStack: [HabitsSnapshot] { habits.undoStack }
     var habitsRedoStack: [HabitsSnapshot] { habits.redoStack }
     var canPasteHabits: Bool { habits.canPaste }
@@ -27,7 +28,7 @@ extension CalendarView {
         nonmutating set { habits.notes = newValue }
     }
 
-    var collapsedGroups: Set<String> {
+    var collapsedGroups: Set<UUID> {
         get { habits.collapsedGroups }
         nonmutating set { habits.collapsedGroups = newValue }
     }
@@ -90,20 +91,20 @@ extension CalendarView {
     var habitRowSelectWidth: CGFloat { 24 }
 
     /// The subcategory columns actually rendered for a group, capped.
-    func visibleSubcategories(of group: HabitGroup) -> [String] {
+    func visibleSubcategories(of group: HabitGroup) -> [HabitColumn] {
         Array(group.subcategories.prefix(CalendarView.maxHabitSubcategories))
     }
 
-    func habitKey(for date: Date, group: String, subcategory: String) -> HabitCellKey {
+    func habitKey(for date: Date, groupID: UUID, columnID: UUID?) -> HabitCellKey {
         HabitCellKey(
             date: Calendar.current.startOfDay(for: date),
-            group: group,
-            subcategory: subcategory
+            groupID: groupID,
+            columnID: columnID
         )
     }
 
-    func habitNoteKey(for date: Date, group: String) -> HabitNoteKey {
-        HabitNoteKey(date: Calendar.current.startOfDay(for: date), group: group)
+    func habitNoteKey(for date: Date, groupID: UUID) -> HabitNoteKey {
+        HabitNoteKey(date: Calendar.current.startOfDay(for: date), groupID: groupID)
     }
 
     // MARK: Edit sub-modes
@@ -114,16 +115,18 @@ extension CalendarView {
 
     // MARK: Selection (week-scoped key building)
 
-    /// One category's row on one day: every subcategory cell (or the
+    /// One category's row on one day: every column cell (or the unnamed
     /// group-level checkbox for an empty category).
     func dayCategoryKeys(for date: Date, group: HabitGroup) -> [HabitCellKey] {
-        let subcategories = group.subcategories.isEmpty ? [""] : visibleSubcategories(of: group)
-        return subcategories.map { habitKey(for: date, group: group.name, subcategory: $0) }
+        let columnIDs: [UUID?] = group.subcategories.isEmpty
+            ? [nil]
+            : visibleSubcategories(of: group).map(\.id)
+        return columnIDs.map { habitKey(for: date, groupID: group.id, columnID: $0) }
     }
 
     /// Note-column keys for a group's week, feeding category selection.
-    func noteColumnKeys(group: String) -> [HabitNoteKey] {
-        weekDates.map { habitNoteKey(for: $0, group: group) }
+    func noteColumnKeys(groupID: UUID) -> [HabitNoteKey] {
+        weekDates.map { habitNoteKey(for: $0, groupID: groupID) }
     }
 
     /// Whole-category selection: every checkbox cell and note cell the
@@ -133,7 +136,7 @@ extension CalendarView {
     }
 
     func categoryNoteKeys(for group: HabitGroup) -> [HabitNoteKey] {
-        noteColumnKeys(group: group.name)
+        noteColumnKeys(groupID: group.id)
     }
 
     func categorySelectionState(for group: HabitGroup) -> GroupSelectionState {
@@ -144,40 +147,40 @@ extension CalendarView {
         habits.toggleSelection(checks: categoryCheckKeys(for: group), notes: categoryNoteKeys(for: group))
     }
 
-    /// One checkbox column's week (an empty category's single column is
-    /// keyed by the empty subcategory).
-    func columnHabitKeys(group: String, subcategory: String) -> [HabitCellKey] {
-        weekDates.map { habitKey(for: $0, group: group, subcategory: subcategory) }
+    /// One checkbox column's week (nil column = an empty category's
+    /// unnamed column).
+    func columnHabitKeys(groupID: UUID, columnID: UUID?) -> [HabitCellKey] {
+        weekDates.map { habitKey(for: $0, groupID: groupID, columnID: columnID) }
     }
 
-    func columnSelectionState(group: String, subcategory: String) -> GroupSelectionState {
-        habits.selectionState(checks: columnHabitKeys(group: group, subcategory: subcategory), notes: [])
+    func columnSelectionState(groupID: UUID, columnID: UUID?) -> GroupSelectionState {
+        habits.selectionState(checks: columnHabitKeys(groupID: groupID, columnID: columnID), notes: [])
     }
 
-    func toggleColumnSelection(group: String, subcategory: String) {
-        habits.toggleSelection(checks: columnHabitKeys(group: group, subcategory: subcategory), notes: [])
+    func toggleColumnSelection(groupID: UUID, columnID: UUID?) {
+        habits.toggleSelection(checks: columnHabitKeys(groupID: groupID, columnID: columnID), notes: [])
     }
 
-    func noteColumnSelectionState(for group: String) -> GroupSelectionState {
-        habits.selectionState(checks: [], notes: noteColumnKeys(group: group))
+    func noteColumnSelectionState(for groupID: UUID) -> GroupSelectionState {
+        habits.selectionState(checks: [], notes: noteColumnKeys(groupID: groupID))
     }
 
-    func toggleNoteColumnSelection(for group: String) {
-        habits.toggleSelection(checks: [], notes: noteColumnKeys(group: group))
+    func toggleNoteColumnSelection(for groupID: UUID) {
+        habits.toggleSelection(checks: [], notes: noteColumnKeys(groupID: groupID))
     }
 
     /// One category's day row: its checkbox cells plus that day's note.
     func rowSelectionState(for date: Date, group: HabitGroup) -> GroupSelectionState {
         habits.selectionState(
             checks: dayCategoryKeys(for: date, group: group),
-            notes: [habitNoteKey(for: date, group: group.name)]
+            notes: [habitNoteKey(for: date, groupID: group.id)]
         )
     }
 
     func toggleRowSelection(for date: Date, group: HabitGroup) {
         habits.toggleSelection(
             checks: dayCategoryKeys(for: date, group: group),
-            notes: [habitNoteKey(for: date, group: group.name)]
+            notes: [habitNoteKey(for: date, groupID: group.id)]
         )
     }
 
@@ -242,57 +245,50 @@ extension CalendarView {
         }
     }
 
-    func addSubcategory(to groupName: String) {
+    func addSubcategory(to groupID: UUID) {
         let name = newSubcategoryName.trimmingCharacters(in: .whitespacesAndNewlines)
         newSubcategoryName = ""
-        warnIfRejected(habits.addSubcategory(to: groupName, named: name))
+        warnIfRejected(habits.addSubcategory(to: groupID, named: name))
     }
 
-    func renameCategory(_ oldName: String, to newName: String) {
-        let outcome = habits.renameCategory(oldName, to: newName)
-        warnIfRejected(outcome)
-        if outcome == .done,
-           let draft = scheduleDrafts.removeValue(forKey: oldName) {
-            // Plan drafts are view state, so the coordinator's re-keying
-            // can't reach them. (In practice renames happen in Grid mode,
-            // where drafts are empty — this is belt and braces.)
-            let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-            scheduleDrafts[name] = draft
-        }
+    func renameCategory(_ groupID: UUID, to newName: String) {
+        warnIfRejected(habits.renameCategory(groupID, to: newName))
     }
 
-    func renameSubcategory(in groupName: String, from oldName: String, to newName: String) {
-        warnIfRejected(habits.renameSubcategory(in: groupName, from: oldName, to: newName))
+    func renameSubcategory(in groupID: UUID, columnID: UUID, to newName: String) {
+        warnIfRejected(habits.renameSubcategory(in: groupID, columnID: columnID, to: newName))
     }
 
-    func removeSubcategory(_ subcategory: String, from groupName: String) {
-        habits.removeSubcategory(subcategory, from: groupName)
+    func removeSubcategory(_ columnID: UUID, from groupID: UUID) {
+        habits.removeSubcategory(columnID, from: groupID)
     }
 
     /// Fetches the category's all-time row counts, then raises the
     /// remove-confirmation alert — so "delete two years of data" reads
     /// differently from "delete an empty category". Flushes pending saves
     /// first so the counts include this session's edits; a failed fetch
-    /// (server down) still shows the alert, with the generic warning.
-    func requestCategoryRemoval(_ groupName: String) {
+    /// (server down) still shows the alert, with the generic warning. The
+    /// stats endpoint speaks the name-keyed wire format.
+    func requestCategoryRemoval(_ groupID: UUID) {
+        guard let name = habits.group(groupID)?.name else { return }
         Task {
             await habits.flushPendingSave()
-            categoryRemovalStats = try? await APIService.fetchHabitCategoryStats(name: groupName)
-            categoryPendingRemoval = groupName
+            categoryRemovalStats = try? await APIService.fetchHabitCategoryStats(name: name)
+            categoryPendingRemoval = groupID
         }
     }
 
-    func removeCategory(_ groupName: String) {
-        habits.removeCategory(groupName)
-        scheduleDrafts.removeValue(forKey: groupName)
+    func removeCategory(_ groupID: UUID) {
+        habits.removeCategory(groupID)
+        scheduleDrafts.removeValue(forKey: groupID)
     }
 
-    func moveCategory(named name: String, toPositionOf targetName: String) -> Bool {
-        habits.moveCategory(named: name, toPositionOf: targetName)
+    func moveCategory(_ groupID: UUID, toPositionOf targetID: UUID) -> Bool {
+        habits.moveCategory(groupID, toPositionOf: targetID)
     }
 
-    func moveSubcategory(in groupName: String, named name: String, toPositionOf targetName: String) -> Bool {
-        habits.moveSubcategory(in: groupName, named: name, toPositionOf: targetName)
+    func moveSubcategory(in groupID: UUID, columnID: UUID, toPositionOf targetID: UUID) -> Bool {
+        habits.moveSubcategory(in: groupID, columnID: columnID, toPositionOf: targetID)
     }
 
     // MARK: Schedules (Plan sub-mode drafts)
@@ -301,31 +297,31 @@ extension CalendarView {
     /// on entering Plan mode, and after undo/redo while in it (the history
     /// restores the schedules, but Plan displays the drafts).
     func reseedScheduleDrafts() {
-        var drafts: [String: [String]] = [:]
+        var drafts: [UUID: [String]] = [:]
         for group in habits.groups {
-            drafts[group.name] = habits.savedScheduleTexts(for: group.name)
+            drafts[group.id] = habits.savedScheduleTexts(for: group.id)
         }
         scheduleDrafts = drafts
     }
 
     /// A category's Set button lights up only once its draft differs from
     /// the saved schedule.
-    func scheduleDraftIsDirty(for group: String) -> Bool {
-        guard let draft = scheduleDrafts[group] else { return false }
-        return draft != habits.savedScheduleTexts(for: group)
+    func scheduleDraftIsDirty(for groupID: UUID) -> Bool {
+        guard let draft = scheduleDrafts[groupID] else { return false }
+        return draft != habits.savedScheduleTexts(for: groupID)
     }
 
-    func setSchedule(for group: String) {
-        guard let draft = scheduleDrafts[group] else { return }
-        habits.setSchedule(for: group, texts: draft)
+    func setSchedule(for groupID: UUID) {
+        guard let draft = scheduleDrafts[groupID] else { return }
+        habits.setSchedule(for: groupID, texts: draft)
     }
 
     func weekdayIndex(of date: Date) -> Int {
         HabitsCoordinator.weekdayIndex(of: date)
     }
 
-    func scheduleText(for date: Date, group: String) -> String? {
-        habits.scheduleText(for: date, group: group)
+    func scheduleText(for date: Date, groupID: UUID) -> String? {
+        habits.scheduleText(for: date, groupID: groupID)
     }
 
     // MARK: Edit-session controls

@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Drag payload for moving a slot's assigned foods within the week grid.
-private struct DraggedMealSlot: Codable, Transferable {
+struct DraggedMealSlot: Codable, Transferable {
     let key: MealSlotKey
 
     static var transferRepresentation: some TransferRepresentation {
@@ -17,17 +17,17 @@ private enum CalendarTab {
 }
 
 struct CalendarView: View {
-    @EnvironmentObject private var coordinator: MealPlanningCoordinator
-    @EnvironmentObject private var viewModel: HealthViewModel
-    @AppStorage("netCarbsEnabled") private var netCarbsEnabled = true
+    @EnvironmentObject var coordinator: MealPlanningCoordinator
+    @EnvironmentObject var viewModel: HealthViewModel
+    @AppStorage("netCarbsEnabled") var netCarbsEnabled = true
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
     /// Measured width of the calendar tab, used to stretch the grid to fill
     /// wide screens (iPad). Zero until the first layout pass, during which
     /// the phone-tuned base sizes apply.
-    @State private var availableWidth: CGFloat = 0
+    @State var availableWidth: CGFloat = 0
     @State var currentWeekStart = CalendarView.startOfWeek(for: Date())
-    @State private var showingMonthPicker = false
+    @State var showingMonthPicker = false
     @State private var calendarTab: CalendarTab = .meals
     /// All persistent habit data plus edit-session selection/clipboard/undo
     /// state, with didSet-driven backend sync — see HabitsCoordinator. The
@@ -75,271 +75,19 @@ struct CalendarView: View {
     /// True while edit mode was entered automatically for a Food-tab
     /// recording flow rather than by the user, so it can exit automatically
     /// when the recording completes (and cancel the recording if dismissed).
-    @State private var autoEnteredEditForRecording = false
-    @State private var editHour = 12
-    @State private var editIsPM = false
-    @State private var editMinuteIsHalfPast = false
+    @State var autoEnteredEditForRecording = false
+    @State var editHour = 12
+    @State var editIsPM = false
+    @State var editMinuteIsHalfPast = false
     /// The slot currently hovered by a drag, highlighted as the drop target.
-    @State private var dragTargetSlot: MealSlotKey?
-
-    private var editTime: Date {
-        let calendar = Calendar.current
-        var components = calendar.dateComponents([.year, .month, .day], from: Date())
-        components.hour = (editHour % 12) + (editIsPM ? 12 : 0)
-        components.minute = editMinuteIsHalfPast ? 30 : 0
-        return calendar.date(from: components) ?? Date()
-    }
-
-    private func resetEditTimeToNow() {
-        let hour24 = Calendar.current.component(.hour, from: Date())
-        editIsPM = hour24 >= 12
-        let hour12 = hour24 % 12
-        editHour = hour12 == 0 ? 12 : hour12
-    }
-
-    private func slotCount(for date: Date) -> Int {
-        coordinator.slotCounts[Calendar.current.startOfDay(for: date)] ?? 4
-    }
-
-    private func addSlotForAllDays() {
-        guard mealColumnCount < CalendarView.maxMealColumns else { return }
-        coordinator.snapshotCalendarState()
-        for date in weekDates {
-            let key = Calendar.current.startOfDay(for: date)
-            coordinator.slotCounts[key, default: 4] += 1
-        }
-    }
-
-    private func removeSlotForAllDays() {
-        guard mealColumnCount > 1 else { return }
-        coordinator.snapshotCalendarState()
-        let removedIndex = mealColumnCount - 1
-        for date in weekDates {
-            let key = Calendar.current.startOfDay(for: date)
-            coordinator.slotCounts[key, default: 4] -= 1
-            coordinator.selectedSlots.remove(MealSlotKey(date: key, index: removedIndex))
-            coordinator.assignments.removeValue(forKey: MealSlotKey(date: key, index: removedIndex))
-        }
-    }
-
-    private func toggleSlotSelection(for date: Date, index: Int) {
-        coordinator.toggleSlot(MealSlotKey(date: Calendar.current.startOfDay(for: date), index: index))
-    }
-
-    /// Swaps the two slots' assigned foods (a swap so a mis-drop never
-    /// destroys the target's contents). Slot times deliberately stay put —
-    /// "Meal 2 at 12:30" is a property of the position, not of the food.
-    @discardableResult
-    private func moveSlotFoods(from source: MealSlotKey, to target: MealSlotKey) -> Bool {
-        guard source != target,
-              coordinator.assignments[source] != nil || coordinator.assignments[target] != nil
-        else { return false }
-        coordinator.snapshotCalendarState()
-        withAnimation {
-            let sourceFoods = coordinator.assignments[source]
-            coordinator.assignments[source] = coordinator.assignments[target]
-            coordinator.assignments[target] = sourceFoods
-        }
-        return true
-    }
-
-    private func slotDropDestination(_ view: some View, key: MealSlotKey) -> some View {
-        view.dropDestination(for: DraggedMealSlot.self) { items, _ in
-            guard let dragged = items.first else { return false }
-            return moveSlotFoods(from: dragged.key, to: key)
-        } isTargeted: { targeted in
-            if targeted {
-                dragTargetSlot = key
-            } else if dragTargetSlot == key {
-                dragTargetSlot = nil
-            }
-        }
-    }
-
-    /// One grid cell. While editing, every slot accepts drops and slots with
-    /// assigned foods can be picked up (dragging an empty slot has nothing to
-    /// say); outside edit mode the grid stays inert for drag-and-drop.
-    @ViewBuilder
-    private func slotCell(for date: Date, index slotIndex: Int) -> some View {
-        let key = MealSlotKey(date: Calendar.current.startOfDay(for: date), index: slotIndex)
-        let cell = MealSlotView(
-            isSelectable: isSelectionEnabled,
-            isSelected: isSlotSelected(for: date, index: slotIndex),
-            isCopied: isSlotCopied(for: date, index: slotIndex),
-            assignedCount: assignedCount(for: date, index: slotIndex),
-            assignedTime: assignedTime(for: date, index: slotIndex),
-            width: slotWidth,
-            height: slotHeight,
-            isRegularWidth: isRegularWidth,
-            isDropTargeted: dragTargetSlot == key
-        )
-        .onTapGesture {
-            guard isSelectionEnabled else { return }
-            toggleSlotSelection(for: date, index: slotIndex)
-        }
-
-        if coordinator.isEditingCalendar {
-            if assignedCount(for: date, index: slotIndex) > 0 {
-                slotDropDestination(cell.draggable(DraggedMealSlot(key: key)), key: key)
-            } else {
-                slotDropDestination(cell, key: key)
-            }
-        } else {
-            cell
-        }
-    }
-
-    /// Slots can be checkbox-selected while editing, or while a recording flow
-    /// started from the Food tab is waiting for meal slots to be picked. The
-    /// default view is read-only.
-    private var isSelectionEnabled: Bool {
-        coordinator.isEditingCalendar || coordinator.isActive
-    }
-
-    // MARK: Bulk selection (edit mode only)
-
-    /// Every slot key in a meal column, skipping days whose slot count doesn't
-    /// reach that column.
-    private func columnSlotKeys(_ index: Int) -> [MealSlotKey] {
-        weekDates.compactMap { date in
-            index < slotCount(for: date)
-                ? MealSlotKey(date: Calendar.current.startOfDay(for: date), index: index)
-                : nil
-        }
-    }
-
-    private func daySlotKeys(_ date: Date) -> [MealSlotKey] {
-        let key = Calendar.current.startOfDay(for: date)
-        return (0..<slotCount(for: date)).map { MealSlotKey(date: key, index: $0) }
-    }
-
-    private var allSlotKeys: [MealSlotKey] {
-        weekDates.flatMap(daySlotKeys)
-    }
-
-    private func selectionState(for keys: [MealSlotKey]) -> GroupSelectionState {
-        let selectedCount = keys.filter(coordinator.selectedSlots.contains).count
-        if selectedCount == 0 { return .empty }
-        return selectedCount == keys.count ? .full : .partial
-    }
-
-    // MARK: Copy / paste (edit mode only)
-
-    /// Applies the clipboard to the current selection, then deselects (the
-    /// same settle-after-acting behavior as time assignment and Clear).
-    /// A single copied cell fills every selected slot; a multi-cell pattern is
-    /// anchored at the selection's top-left cell, keeping its relative layout.
-    /// Pattern cells that would land outside the visible week or beyond a
-    /// day's slot count are skipped rather than growing the grid.
-    private func pasteClipboard() {
-        let clipboard = coordinator.slotClipboard
-        guard !clipboard.isEmpty, !coordinator.selectedSlots.isEmpty else { return }
-        coordinator.snapshotCalendarState()
-        if clipboard.count == 1, let cell = clipboard.first {
-            for key in coordinator.selectedSlots {
-                apply(cell, to: key)
-            }
-        } else {
-            let calendar = Calendar.current
-            let anchor = coordinator.selectedSlots.min { ($0.date, $0.index) < ($1.date, $1.index) }!
-            for cell in clipboard {
-                guard let date = calendar.date(byAdding: .day, value: cell.dayOffset, to: anchor.date) else { continue }
-                let index = anchor.index + cell.indexOffset
-                guard weekDates.contains(where: { calendar.isDate($0, inSameDayAs: date) }),
-                      index >= 0, index < slotCount(for: date) else { continue }
-                apply(cell, to: MealSlotKey(date: calendar.startOfDay(for: date), index: index))
-            }
-        }
-        coordinator.selectedSlots.removeAll()
-        coordinator.copiedSlots.removeAll()
-    }
-
-    /// Paste replaces the target slot's focused payload outright: an empty
-    /// copied cell clears it. The unfocused payload is untouched.
-    private func apply(_ cell: SlotClipboardCell, to key: MealSlotKey) {
-        switch coordinator.calendarEditFocus {
-        case .meals:
-            if cell.foods.isEmpty {
-                coordinator.assignments.removeValue(forKey: key)
-            } else {
-                coordinator.assignments[key] = cell.foods
-            }
-        case .times:
-            if let time = cell.time {
-                coordinator.slotTimes[key] = time
-            } else {
-                coordinator.slotTimes.removeValue(forKey: key)
-            }
-        }
-    }
-
-    private func isSlotSelected(for date: Date, index: Int) -> Bool {
-        coordinator.selectedSlots.contains(MealSlotKey(date: Calendar.current.startOfDay(for: date), index: index))
-    }
-
-    private func isSlotCopied(for date: Date, index: Int) -> Bool {
-        coordinator.copiedSlots.contains(MealSlotKey(date: Calendar.current.startOfDay(for: date), index: index))
-    }
-
-    private func assignedCount(for date: Date, index: Int) -> Int {
-        coordinator.assignments[MealSlotKey(date: Calendar.current.startOfDay(for: date), index: index)]?.count ?? 0
-    }
-
-    private func assignedTime(for date: Date, index: Int) -> Date? {
-        coordinator.slotTimes[MealSlotKey(date: Calendar.current.startOfDay(for: date), index: index)]
-    }
-
-    /// True once at least one selected slot actually has the focused payload
-    /// (assigned food in Meals mode, a time in Times mode). Copy and Clear
-    /// only enable when the selection holds something to act on.
-    private var selectionHasFocusedContent: Bool {
-        switch coordinator.calendarEditFocus {
-        case .meals:
-            coordinator.selectedSlots.contains {
-                !(coordinator.assignments[$0]?.isEmpty ?? true)
-            }
-        case .times:
-            coordinator.selectedSlots.contains {
-                coordinator.slotTimes[$0] != nil
-            }
-        }
-    }
-
-    private var healthsByID: [Int: HealthItem] {
-        Dictionary(uniqueKeysWithValues: viewModel.healths.map { ($0.id, $0) })
-    }
-
-    /// Sums the nutrition of every food assigned to any meal slot on the given day,
-    /// scaling each by its recorded quantity and applying the same net-carbs
-    /// preference used throughout the rest of the app.
-    private func dayTotals(for date: Date) -> (calories: Int, fat: Int, protein: Int, carbs: Int) {
-        let key = Calendar.current.startOfDay(for: date)
-        var quantities: [Int: Double] = [:]
-        for index in 0..<slotCount(for: date) {
-            for (id, quantity) in coordinator.assignments[MealSlotKey(date: key, index: index)] ?? [:] {
-                quantities[id, default: 0] += quantity
-            }
-        }
-        let byID = healthsByID
-        var calories = 0.0, fat = 0.0, protein = 0.0, carbs = 0.0, fiber = 0.0
-        for (id, quantity) in quantities {
-            guard let totals = byID[id]?.nutritionTotals else { continue }
-            calories += totals.calories * quantity
-            fat += totals.fat * quantity
-            protein += totals.protein * quantity
-            carbs += totals.carbs * quantity
-            fiber += totals.fiber * quantity
-        }
-        let effectiveCarbs = netCarbsEnabled ? max(carbs - fiber, 0) : carbs
-        return (Int(calories.rounded()), Int(fat.rounded()), Int(protein.rounded()), Int(effectiveCarbs.rounded()))
-    }
+    @State var dragTargetSlot: MealSlotKey?
 
     let dayLabels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-    private static let maxMealColumns = 10
+    static let maxMealColumns = 10
     let headerRowHeight: CGFloat = 32
     let labelColumnLeadingPadding: CGFloat = 4
     let slotSpacing: CGFloat = 7
-    private let addRemoveColumnWidth: CGFloat = 30
+    let addRemoveColumnWidth: CGFloat = 30
     private let baseSlotWidth: CGFloat = 63
     private let baseSlotHeight: CGFloat = 59
 
@@ -383,7 +131,7 @@ struct CalendarView: View {
         (0..<7).map { Calendar.current.date(byAdding: .day, value: $0, to: currentWeekStart)! }
     }
 
-    private var mealColumnCount: Int {
+    var mealColumnCount: Int {
         weekDates.map(slotCount(for:)).max() ?? 4
     }
 
@@ -421,70 +169,6 @@ struct CalendarView: View {
             return "\(monthOnly.string(from: start)) – \(monthYearShort.string(from: end))"
         } else {
             return "\(monthYearShort.string(from: start)) – \(monthYearShort.string(from: end))"
-        }
-    }
-
-    /// Copy / paste / Clear, shown beside the month label while editing.
-    private var editClipboardControls: some View {
-        HStack(spacing: 16) {
-            Button {
-                withAnimation {
-                    coordinator.copySelectedSlots(focus: coordinator.calendarEditFocus)
-                }
-            } label: {
-                Image(systemName: "doc.on.doc")
-                    .font(.system(size: 16))
-            }
-            // Explicit dimming: the group's fixed blue foregroundStyle masks
-            // the automatic disabled state.
-            .foregroundStyle(selectionHasFocusedContent ? Color.blue : Color.blue.opacity(0.35))
-            .disabled(!selectionHasFocusedContent)
-            Button {
-                withAnimation {
-                    pasteClipboard()
-                }
-            } label: {
-                Image(systemName: "doc.on.clipboard")
-                    .font(.system(size: 16))
-            }
-            .foregroundStyle(
-                coordinator.slotClipboard.isEmpty || coordinator.selectedSlots.isEmpty
-                    ? Color.blue.opacity(0.35)
-                    : Color.blue
-            )
-            .disabled(coordinator.slotClipboard.isEmpty || coordinator.selectedSlots.isEmpty)
-            Button("Clear") {
-                withAnimation {
-                    coordinator.clearSelectedSlots(focus: coordinator.calendarEditFocus)
-                }
-            }
-            .foregroundStyle(selectionHasFocusedContent ? Color.red : Color.red.opacity(0.35))
-            .disabled(!selectionHasFocusedContent)
-        }
-        .foregroundStyle(.blue)
-    }
-
-    private var undoRedoControls: some View {
-        HStack(spacing: 22) {
-            Button {
-                withAnimation { coordinator.undoCalendar() }
-            } label: {
-                Image(systemName: "arrow.uturn.backward")
-                    .font(.system(size: 16, weight: .semibold))
-            }
-            // Neutral tint sets undo/redo apart from the blue action
-            // buttons; explicit dimming because the fixed foregroundStyle
-            // masks the automatic disabled state.
-            .foregroundStyle(coordinator.canUndoCalendar ? Color.primary : Color.primary.opacity(0.3))
-            .disabled(!coordinator.canUndoCalendar)
-            Button {
-                withAnimation { coordinator.redoCalendar() }
-            } label: {
-                Image(systemName: "arrow.uturn.forward")
-                    .font(.system(size: 16, weight: .semibold))
-            }
-            .foregroundStyle(coordinator.canRedoCalendar ? Color.primary : Color.primary.opacity(0.3))
-            .disabled(!coordinator.canRedoCalendar)
         }
     }
 
@@ -548,230 +232,6 @@ struct CalendarView: View {
         .padding(.horizontal, 16)
         .padding(.top, 16)
         .padding(.bottom, 10)
-    }
-
-    private var mealHeaderRow: some View {
-        HStack(spacing: slotSpacing) {
-            Text("Nutrition")
-                .font(isRegularWidth ? .subheadline : .caption)
-                .fontWeight(.semibold)
-                .foregroundStyle(.secondary)
-                .frame(width: summaryColumnWidth, alignment: .center)
-            ForEach(0..<mealColumnCount, id: \.self) { index in
-                HStack(spacing: 3) {
-                    Text("Meal \(index + 1)")
-                        .font(isRegularWidth ? .subheadline : .caption)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(Color.secondary)
-                    if coordinator.isEditingCalendar {
-                        GroupSelectIndicator(state: selectionState(for: columnSlotKeys(index)))
-                            .transition(.opacity)
-                    }
-                }
-                .frame(width: slotWidth)
-                .overlay(alignment: .leading) {
-                    Rectangle()
-                        .fill(Color.gray.opacity(0.25))
-                        .frame(width: 1, height: 16)
-                        .offset(x: -slotSpacing / 2 - 0.5)
-                }
-                .frame(height: headerRowHeight)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    guard coordinator.isEditingCalendar else { return }
-                    coordinator.toggleGroup(columnSlotKeys(index))
-                }
-            }
-            if coordinator.isEditingCalendar {
-                HStack(spacing: 18) {
-                    if mealColumnCount > 1 {
-                        Button {
-                            removeSlotForAllDays()
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.red)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    if mealColumnCount < CalendarView.maxMealColumns {
-                        Button {
-                            addSlotForAllDays()
-                        } label: {
-                            Image(systemName: "plus.circle.fill")
-                                .foregroundStyle(.blue)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.leading, 8)
-                .padding(.trailing, 8)
-                .frame(alignment: .leading)
-                .transition(.opacity)
-            }
-        }
-        .padding(.leading, 4)
-        .padding(.trailing, 8)
-        .frame(height: headerRowHeight, alignment: .leading)
-    }
-
-    private var editTimeBar: some View {
-        // Tighter spacing than the default 12: the capsule button's internal
-        // padding widens the row, and the bar must stay narrower than the
-        // screen or it shifts the whole calendar.
-        HStack(spacing: 8) {
-            Picker("Hour", selection: $editHour) {
-                ForEach(1...12, id: \.self) { hour in
-                    Text("\(hour)").tag(hour)
-                }
-            }
-            .pickerStyle(.menu)
-            .labelsHidden()
-
-            Picker("Minute", selection: $editMinuteIsHalfPast) {
-                Text(":00").tag(false)
-                Text(":30").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .frame(width: 88)
-
-            Picker("AM/PM", selection: $editIsPM) {
-                Text("AM").tag(false)
-                Text("PM").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .frame(width: 82)
-
-            // minLength 0 so the fixed-size controls can't push the bar —
-            // and with it the whole calendar VStack — wider than the screen.
-            Spacer(minLength: 0)
-            Button("Add Time") {
-                guard !coordinator.selectedSlots.isEmpty else { return }
-                withAnimation {
-                    coordinator.assignTime(editTime, to: coordinator.selectedSlots)
-                }
-            }
-            .fontWeight(.semibold)
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
-            // Same pattern as addFoodBar: guarded action instead of
-            // .disabled, because the prominent style paints disabled
-            // buttons grey and ignores the dimmed-blue tint.
-            .tint(coordinator.selectedSlots.isEmpty ? Color.blue.opacity(0.35) : Color.blue)
-            .fixedSize()
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(.bar)
-    }
-
-    /// Toggles the edit session. Entry/exit side effects live in the
-    /// `onChange(of: coordinator.isEditingCalendar)` handler rather than
-    /// here, so they run no matter who flips the session — this button, the
-    /// Food tab's Cancel, or the recording auto-enter/exit.
-    /// Meals-mode counterpart of `editTimeBar`: assigns the food selection
-    /// (routing to the Food tab first if none is picked yet).
-    private var addFoodBar: some View {
-        Button("Add Food") {
-            guard !coordinator.selectedSlots.isEmpty else { return }
-            coordinator.begin()
-            coordinator.attemptAssign()
-        }
-        .font(.title3)
-        .fontWeight(.semibold)
-        .buttonStyle(.borderedProminent)
-        .buttonBorderShape(.capsule)
-        // Not .disabled: the prominent style paints disabled buttons system
-        // grey, ignoring tint. Guarding the action instead keeps the
-        // inactive state a faded blue (matching the clipboard buttons).
-        .tint(coordinator.selectedSlots.isEmpty ? Color.blue.opacity(0.35) : Color.blue)
-        .frame(maxWidth: .infinity, minHeight: 34)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(.bar)
-    }
-
-    /// The week grid: day labels pinned on the left, meal columns scrolling
-    /// horizontally beside them.
-    private var mealsGrid: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            HStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    // Corner above the day labels: selects/deselects the
-                    // whole week's slots while editing.
-                    Group {
-                        if coordinator.isEditingCalendar {
-                            GroupSelectIndicator(state: selectionState(for: allSlotKeys), size: 16)
-                                .transition(.opacity)
-                        } else {
-                            Color.clear
-                        }
-                    }
-                    .frame(width: labelColumnWidth, height: headerRowHeight)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        guard coordinator.isEditingCalendar else { return }
-                        coordinator.toggleGroup(allSlotKeys)
-                    }
-                    ForEach(0..<7, id: \.self) { index in
-                        DayLabel(
-                            text: dayLabels[index],
-                            date: weekDates[index],
-                            selectionState: coordinator.isEditingCalendar
-                                ? selectionState(for: daySlotKeys(weekDates[index]))
-                                : nil,
-                            isRegularWidth: isRegularWidth
-                        )
-                        .frame(width: labelColumnWidth, height: rowHeight)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            // Tap is reserved for a future day view
-                            // outside of edit mode.
-                            guard coordinator.isEditingCalendar else { return }
-                            coordinator.toggleGroup(daySlotKeys(weekDates[index]))
-                        }
-                        if index < 6 { Divider() }
-                    }
-                }
-                .padding(.leading, labelColumnLeadingPadding)
-                .frame(width: labelColumnWidth + labelColumnLeadingPadding)
-                .background(Color(.systemBackground))
-                .zIndex(1)
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        mealHeaderRow
-                        ForEach(0..<7, id: \.self) { index in
-                            HStack(spacing: slotSpacing) {
-                                let totals = dayTotals(for: weekDates[index])
-                                DayTotalsView(
-                                    calories: totals.calories,
-                                    fat: totals.fat,
-                                    protein: totals.protein,
-                                    carbs: totals.carbs,
-                                    netCarbsEnabled: netCarbsEnabled,
-                                    width: summaryColumnWidth,
-                                    height: slotHeight,
-                                    isRegularWidth: isRegularWidth
-                                )
-                                .contentShape(Rectangle())
-                                .onTapGesture {
-                                    guard coordinator.isEditingCalendar else { return }
-                                    coordinator.toggleGroup(daySlotKeys(weekDates[index]))
-                                }
-                                ForEach(0..<slotCount(for: weekDates[index]), id: \.self) { slotIndex in
-                                    slotCell(for: weekDates[index], index: slotIndex)
-                                }
-                            }
-                            .padding(.leading, 0)
-                            .padding(.trailing, 0)
-                            .frame(height: rowHeight)
-                            if index < 6 { Divider() }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-        }
     }
 
     var body: some View {
@@ -1128,7 +588,7 @@ struct GroupSelectIndicator: View {
 
 /// Per-day macro summary shown to the left of a day's meal slots, sized to
 /// fill the same vertical space as a single meal slot.
-private struct DayTotalsView: View {
+struct DayTotalsView: View {
     let calories: Int
     let fat: Int
     let protein: Int
@@ -1138,7 +598,7 @@ private struct DayTotalsView: View {
     var height: CGFloat = 59
     var isRegularWidth: Bool = false
 
-    private var carbLabel: String { netCarbsEnabled ? "Net Carb" : "Carb" }
+    var carbLabel: String { netCarbsEnabled ? "Net Carb" : "Carb" }
 
     private func stat(_ value: Int, _ label: String) -> some View {
         VStack(spacing: 0) {
@@ -1168,7 +628,7 @@ private struct DayTotalsView: View {
     }
 }
 
-private struct MealSlotView: View {
+struct MealSlotView: View {
     var isSelectable: Bool = false
     var isSelected: Bool = false
     var isCopied: Bool = false

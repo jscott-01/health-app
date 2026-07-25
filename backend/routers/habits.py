@@ -28,6 +28,13 @@ router = APIRouter()
 LOCAL_USER = "local"
 MAX_HABIT_CATEGORIES = 10
 MAX_HABIT_SUBCATEGORIES = 12
+# Mirrors HabitPalette in the client; category colors are stored by name.
+# "cyan" was dropped from the picker (too close to mint/teal) but stays
+# accepted so structures that already stored it keep saving.
+HABIT_COLORS = {
+    "red", "orange", "yellow", "green", "mint", "teal",
+    "cyan", "blue", "indigo", "purple", "pink", "brown",
+}
 
 
 @router.get("/habits/structure", response_model=HabitStructure)
@@ -42,6 +49,7 @@ def get_habit_structure(session: Session = Depends(get_session)):
             name=row.name,
             subcategories=row.subcategories,
             collapsed=row.collapsed,
+            color=row.color,
             schedule=row.schedule,
             schedule_effective_from=row.schedule_effective_from,
         )
@@ -68,6 +76,8 @@ def put_habit_structure(payload: HabitStructure, session: Session = Depends(get_
             raise HTTPException(status_code=400, detail="Column names cannot be empty")
         if len({column.lower() for column in columns}) != len(columns):
             raise HTTPException(status_code=400, detail="Column names must be unique within a category")
+        if category.color is not None and category.color not in HABIT_COLORS:
+            raise HTTPException(status_code=400, detail="Unknown category color")
         if category.schedule is not None and len(category.schedule) != 7:
             raise HTTPException(status_code=400, detail="A schedule needs exactly 7 entries")
         if category.schedule_effective_from and not DATE_PATTERN.match(category.schedule_effective_from):
@@ -80,6 +90,7 @@ def put_habit_structure(payload: HabitStructure, session: Session = Depends(get_
             position=position,
             subcategories=[column.strip() for column in category.subcategories],
             collapsed=category.collapsed,
+            color=category.color,
             schedule=category.schedule,
             schedule_effective_from=category.schedule_effective_from,
         ))
@@ -87,15 +98,22 @@ def put_habit_structure(payload: HabitStructure, session: Session = Depends(get_
 
 
 @router.get("/habits/category-stats", response_model=HabitCategoryStats)
-def get_habit_category_stats(name: str, session: Session = Depends(get_session)):
+def get_habit_category_stats(
+    name: str, subcategory: str | None = None, session: Session = Depends(get_session)
+):
     """Counts every stored check and note under a category name, across all
-    dates — including rows outside any client window."""
-    checks = session.exec(
-        select(HabitCheck).where(
-            HabitCheck.user_id == LOCAL_USER,
-            HabitCheck.category == name,
-        )
-    ).all()
+    dates — including rows outside any client window. With subcategory,
+    counts only that column's checks; notes are category-level, so a column
+    deletion never touches them and the count stays 0."""
+    check_query = select(HabitCheck).where(
+        HabitCheck.user_id == LOCAL_USER,
+        HabitCheck.category == name,
+    )
+    if subcategory is not None:
+        check_query = check_query.where(HabitCheck.subcategory == subcategory)
+    checks = session.exec(check_query).all()
+    if subcategory is not None:
+        return HabitCategoryStats(checks=len(checks), notes=0)
     notes = session.exec(
         select(HabitNote).where(
             HabitNote.user_id == LOCAL_USER,

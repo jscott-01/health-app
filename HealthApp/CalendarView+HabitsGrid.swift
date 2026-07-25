@@ -28,6 +28,12 @@ extension CalendarView {
                     .font(.system(size: isRegularWidth ? 12 : 10, weight: .semibold))
                     .foregroundStyle(.secondary)
             }
+            if isLayoutHabitsMode {
+                // Accent-color dot in the slot the (edit-hidden) chevron
+                // vacates; its own Button so the tap wins over the
+                // container's tap-to-rename.
+                habitColorDot(for: group)
+            }
         }
         HStack(spacing: slotSpacing) {
             if isCellsHabitsMode {
@@ -209,7 +215,94 @@ extension CalendarView {
             }
         }
         .frame(height: headerRowHeight)
-        .background(habitSectionShading, in: RoundedRectangle(cornerRadius: 8))
+        // Same trailing overhang as the band below, so the pill's right
+        // edge meets the band's instead of stopping a sliver short.
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(habitSectionShading(for: group))
+                .padding(.trailing, -habitBandOverhang)
+        )
+        // The column band starts under the header pill, so the pill/band
+        // seam and the pill's rounded-corner notches show band color
+        // instead of bare background. Top corners round off the band's
+        // upper end; the last day row rounds the lower one.
+        .background(
+            UnevenRoundedRectangle(topLeadingRadius: 8, topTrailingRadius: 8)
+                .fill(habitBandShading(for: group))
+                .padding(.trailing, -habitBandOverhang)
+        )
+    }
+
+    /// Layout-mode accent swatch beside the category title: a rounded
+    /// square — circles are Cells mode's selection language — filled with
+    /// the current color, or a rainbow gradient when none is set so it
+    /// reads as "pick a color", not an empty selection bubble. Opens the
+    /// swatch popover.
+    func habitColorDot(for group: HabitGroup) -> some View {
+        Button {
+            colorPickingCategory = group.id
+        } label: {
+            RoundedRectangle(cornerRadius: 4)
+                .fill(
+                    habitAccent(for: group).map(AnyShapeStyle.init)
+                        ?? AnyShapeStyle(AngularGradient(
+                            colors: [.red, .orange, .yellow, .green, .cyan, .blue, .purple, .red],
+                            center: .center
+                        ))
+                )
+                .frame(width: 13, height: 13)
+                // Small glyph, comfortable tap.
+                .padding(4)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .popover(
+            isPresented: Binding(
+                get: { colorPickingCategory == group.id },
+                set: { if !$0 { colorPickingCategory = nil } }
+            )
+        ) {
+            habitColorPalette(for: group)
+                .presentationCompactAdaptation(.popover)
+        }
+    }
+
+    /// The swatch grid inside the popover: no-color first, then the fixed
+    /// palette. The current choice wears a ring.
+    func habitColorPalette(for group: HabitGroup) -> some View {
+        // 6 across: with 11 colors plus no-color, the grid fills 6×2
+        // exactly instead of leaving stragglers on the second row.
+        let options: [String?] = [nil] + HabitPalette.names
+        let columns = Array(repeating: GridItem(.fixed(30), spacing: 8), count: 6)
+        return LazyVGrid(columns: columns, spacing: 10) {
+            ForEach(options, id: \.self) { name in
+                Button {
+                    setCategoryColor(name, for: group.id)
+                    colorPickingCategory = nil
+                } label: {
+                    Group {
+                        if let color = HabitPalette.color(named: name) {
+                            Circle().fill(color)
+                        } else {
+                            Image(systemName: "circle.slash")
+                                .font(.system(size: 22, weight: .light))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(width: 24, height: 24)
+                    .overlay {
+                        if group.color == name {
+                            Circle()
+                                .strokeBorder(Color.secondary, lineWidth: 2)
+                                .frame(width: 32, height: 32)
+                        }
+                    }
+                    .frame(width: 30, height: 30)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(14)
     }
 
     /// The header row across every category group. Adding a category lives
@@ -245,11 +338,12 @@ extension CalendarView {
         let columnWidth = habitCategoryColumnWidth(for: group.name)
         // Constant box width for every category — the column grows with
         // longer names to fit the title, but note boxes shouldn't inherit
-        // that; name length and note space are unrelated.
-        let boxWidth = habitCategoryColumnBaseWidth - 8
+        // that; name length and note space are unrelated. The 24pt spread
+        // leaves ~12pt of band visible on each side.
+        let boxWidth = habitCategoryColumnBaseWidth - 24
         return Text(stored ?? template ?? "")
             .font(isRegularWidth ? .subheadline : .caption)
-            .foregroundStyle(stored != nil ? Color.primary : Color.secondary.opacity(0.7))
+            .foregroundStyle(stored != nil ? Color.primary : Color.secondary)
             .lineLimit(3)
             .truncationMode(.tail)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -260,12 +354,12 @@ extension CalendarView {
             .frame(width: boxWidth, height: slotHeight)
             .background(
                 RoundedRectangle(cornerRadius: 10)
-                    .fill(Color(.secondarySystemBackground))
+                    .fill(habitCellShading(for: group))
             )
             .overlay(
                 // Same selected wash as the checkbox cells.
                 RoundedRectangle(cornerRadius: 10)
-                    .fill(Color.blue.opacity(isCellsHabitsMode && isSelected ? 0.12 : 0))
+                    .fill(isCellsHabitsMode && isSelected ? habitSelectionWash(for: group) : .clear)
                     .allowsHitTesting(false)
             )
             .overlay(
@@ -341,17 +435,39 @@ extension CalendarView {
     var habitNoteEditBar: some View {
         HStack(spacing: 8) {
             if let target = habitNoteEditTarget {
-                TextField(
-                    isScheduleHabitsMode
-                        ? "Plan"
-                        : (scheduleText(for: target.date, groupID: target.groupID) ?? "Notes"),
-                    text: noteBarBinding(for: target),
-                    axis: .vertical
-                )
-                .lineLimit(1...4)
+                let text = noteBarBinding(for: target)
+                ZStack(alignment: .topLeading) {
+                    // A TextField prompt always renders single-line, eliding
+                    // with "…" whatever the axis, so the empty-note fallback
+                    // (the day's schedule template) is drawn as an overlay
+                    // that wraps just like typed text.
+                    if text.wrappedValue.isEmpty {
+                        Text(
+                            isScheduleHabitsMode
+                                ? "Plan"
+                                : (scheduleText(for: target.date, groupID: target.groupID) ?? "Notes")
+                        )
+                        .lineLimit(6)
+                        // Darker than the system placeholder shade so a
+                        // template plan stays readable, matching the grid
+                        // cell's fallback color so it reads as the same text.
+                        .foregroundStyle(Color.secondary)
+                    }
+                    TextField("", text: text, axis: .vertical)
+                        // Past the cap the focused field scrolls internally,
+                        // so long notes never grow the bar into the grid.
+                        // The overlay shares the cap so both truncation
+                        // behaviors kick in at the same height.
+                        .lineLimit(1...6)
+                        // A vertical-axis TextField doesn't remeasure when
+                        // its text is swapped out from under it (retapping
+                        // another cell), so rebuild it per target to get the
+                        // full wrapped height.
+                        .id(target)
+                        .autocorrectionDisabled()
+                        .focused($noteBarFocused)
+                }
                 .font(isRegularWidth ? .body : .subheadline)
-                .autocorrectionDisabled()
-                .focused($noteBarFocused)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
                 .background(
@@ -377,7 +493,7 @@ extension CalendarView {
         let key = habitNoteKey(for: date, groupID: group.id)
         let columnWidth = habitCategoryColumnWidth(for: group.name)
         // Same constant box width as the note cells.
-        let boxWidth = habitCategoryColumnBaseWidth - 8
+        let boxWidth = habitCategoryColumnBaseWidth - 24
         return Text(scheduleDrafts[group.id]?[weekdayIndex(of: date)] ?? "")
             .font(isRegularWidth ? .subheadline : .caption)
             .foregroundStyle(Color.primary)
@@ -389,7 +505,7 @@ extension CalendarView {
             .frame(width: boxWidth, height: slotHeight)
             .background(
                 RoundedRectangle(cornerRadius: 10)
-                    .fill(Color(.secondarySystemBackground))
+                    .fill(habitCellShading(for: group))
             )
             .overlay(
                 // Marks the cell the editor bar is currently targeting.
@@ -442,8 +558,8 @@ extension CalendarView {
         .frame(width: habitCategoryColumnWidth(for: group.name), height: slotHeight)
     }
 
-    func habitCheckboxCell(for date: Date, groupID: UUID, columnID: UUID?) -> some View {
-        let key = habitKey(for: date, groupID: groupID, columnID: columnID)
+    func habitCheckboxCell(for date: Date, group: HabitGroup, columnID: UUID?) -> some View {
+        let key = habitKey(for: date, groupID: group.id, columnID: columnID)
         let isChecked = checkedHabits.contains(key)
         let isSelected = selectedHabitCells.contains(key)
         let isCopied = copiedHabitCells.contains(key)
@@ -457,7 +573,7 @@ extension CalendarView {
             .background(
                 // Meals-style selected wash across the whole cell.
                 RoundedRectangle(cornerRadius: 10)
-                    .fill(Color.blue.opacity(isCellsHabitsMode && isSelected ? 0.12 : 0))
+                    .fill(isCellsHabitsMode && isSelected ? habitSelectionWash(for: group) : .clear)
             )
             .overlay(
                 // Dashed "copied, awaiting paste" marker, as on meal slots;
@@ -487,7 +603,7 @@ extension CalendarView {
     /// One category's stretch of a day row: the note cell plus checkbox
     /// columns, or the dot summary while collapsed.
     @ViewBuilder
-    func habitGroupRow(for date: Date, group: HabitGroup) -> some View {
+    func habitGroupRow(for date: Date, group: HabitGroup, isLastDay: Bool = false) -> some View {
         HStack(spacing: slotSpacing) {
             if isCellsHabitsMode {
                 // Selects this category's row for the day: its checkbox
@@ -511,7 +627,7 @@ extension CalendarView {
                     // A single column — named or still unnamed — collapses
                     // to the live checkbox itself, labeled by the category
                     // title above it, rather than a read-only summary dot.
-                    habitCheckboxCell(for: date, groupID: group.id, columnID: group.subcategories.first?.id)
+                    habitCheckboxCell(for: date, group: group, columnID: group.subcategories.first?.id)
                         .frame(width: habitCategoryColumnWidth(for: group.name))
                 } else {
                     collapsedHabitSummary(for: date, group: group)
@@ -526,7 +642,7 @@ extension CalendarView {
                     ? [nil]
                     : visibleSubcategories(of: group).map(\.id)
                 ForEach(columnIDs, id: \.self) { columnID in
-                    habitCheckboxCell(for: date, groupID: group.id, columnID: columnID)
+                    habitCheckboxCell(for: date, group: group, columnID: columnID)
                 }
                 if isLayoutHabitsMode && !group.subcategories.isEmpty
                     && group.subcategories.count < CalendarView.maxHabitSubcategories {
@@ -539,6 +655,19 @@ extension CalendarView {
                 }
             }
         }
+        // The category's column band: full row height so, with the day
+        // rows stacked at zero spacing, consecutive rows merge into one
+        // continuous run of color under the group's whole stretch —
+        // starting under the header pill and rounding off after Sunday.
+        .frame(maxHeight: .infinity)
+        .background(
+            UnevenRoundedRectangle(
+                bottomLeadingRadius: isLastDay ? 8 : 0,
+                bottomTrailingRadius: isLastDay ? 8 : 0
+            )
+            .fill(habitBandShading(for: group))
+            .padding(.trailing, -habitBandOverhang)
+        )
     }
 
     /// Layout-mode footer below Sunday: one remove button under each
@@ -561,7 +690,7 @@ extension CalendarView {
                     .frame(width: habitCategoryColumnWidth(for: group.name), height: headerRowHeight)
                     ForEach(visibleSubcategories(of: group)) { column in
                         Button {
-                            removeSubcategory(column.id, from: group.id)
+                            requestColumnRemoval(column.id, from: group.id)
                         } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.system(size: isRegularWidth ? 18 : 16))
@@ -612,6 +741,17 @@ extension CalendarView {
         }
         .padding(.leading, 4)
         .frame(height: headerRowHeight, alignment: .leading)
+        // Breathing room below the band's rounded end, which the day rows
+        // above (stacked at zero spacing) deliberately don't have.
+        .padding(.top, 6)
+    }
+
+    /// Name lookup for the column-removal alert title, resolved at
+    /// presentation time like the other alerts.
+    var columnPendingRemovalName: String {
+        guard let pending = columnPendingRemoval,
+              let group = habits.group(pending.groupID) else { return "" }
+        return group.subcategories.first { $0.id == pending.columnID }?.name ?? ""
     }
 
     /// The habits-edit alert chain, hung on an invisible background anchor
@@ -690,10 +830,37 @@ extension CalendarView {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                if let stats = categoryRemovalStats, stats.checks + stats.notes > 0 {
-                    Text("This clears \(stats.checks) checked \(stats.checks == 1 ? "box" : "boxes") and \(stats.notes) \(stats.notes == 1 ? "note" : "notes") across all weeks.")
+                if let stats = categoryRemovalStats {
+                    // A confirmed-empty category gets no message: there is
+                    // nothing to clear, so the title carries the question.
+                    if stats.checks + stats.notes > 0 {
+                        Text("This clears \(stats.checks) checked \(stats.checks == 1 ? "box" : "boxes") and \(stats.notes) \(stats.notes == 1 ? "note" : "notes") across all weeks.")
+                    }
                 } else {
                     Text("This clears its checkboxes and notes for all days.")
+                }
+            }
+            // Only reached when the column has stored checks (or the
+            // stats fetch failed) — empty columns skip straight to
+            // removal (requestColumnRemoval).
+            .alert(
+                "Remove \(columnPendingRemovalName)?",
+                isPresented: Binding(
+                    get: { columnPendingRemoval != nil },
+                    set: { if !$0 { columnPendingRemoval = nil } }
+                )
+            ) {
+                Button("Remove", role: .destructive) {
+                    if let pending = columnPendingRemoval {
+                        removeSubcategory(pending.columnID, from: pending.groupID)
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                if let checks = columnRemovalChecks {
+                    Text("This clears \(checks) checked \(checks == 1 ? "box" : "boxes") across all weeks.")
+                } else {
+                    Text("This clears its checkboxes for all days.")
                 }
             }
             .alert(
@@ -755,7 +922,7 @@ extension CalendarView {
                             ForEach(0..<7, id: \.self) { index in
                                 HStack(spacing: habitGroupSpacing) {
                                     ForEach(habitGroups) { group in
-                                        habitGroupRow(for: weekDates[index], group: group)
+                                        habitGroupRow(for: weekDates[index], group: group, isLastDay: index == 6)
                                     }
                                 }
                                 // Same leading padding as habitHeaderRow, so

@@ -133,6 +133,7 @@ class HabitCategory(SQLModel, table=True):
     position: int = 0
     subcategories: List[str] = Field(default=[], sa_column=Column(JSON))
     collapsed: bool = False
+    color: Optional[str] = None
     schedule: Optional[list] = Field(default=None, sa_column=Column(JSON))
     schedule_effective_from: Optional[str] = None
 
@@ -160,6 +161,7 @@ class HabitCategoryData(BaseModel):
     name: str
     subcategories: List[str] = []
     collapsed: bool = False
+    color: Optional[str] = None
     schedule: Optional[List[str]] = None
     schedule_effective_from: Optional[str] = None
 

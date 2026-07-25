@@ -30,8 +30,8 @@ final class HabitsCoordinator: ObservableObject {
     @Published var groups: [HabitGroup] = [
         // Supplements ships in the default unnamed-column shape: notes hold
         // the day's plan, the single unnamed checkbox says taken.
-        HabitGroup(name: "Supplements"),
-        HabitGroup(name: "Exercise", subcategories: ["Cardio", "Upper", "Lower", "Core"].map { HabitColumn(name: $0) }),
+        HabitGroup(name: "Supplements", color: "indigo"),
+        HabitGroup(name: "Exercise", subcategories: ["Cardio", "Upper", "Lower", "Core"].map { HabitColumn(name: $0) }, color: "teal"),
     ] { didSet { scheduleSave() } }
     @Published var checked: Set<HabitCellKey> = [] { didSet { scheduleSave() } }
     @Published var notes: [HabitNoteKey: String] = [:] { didSet { scheduleSave() } }
@@ -370,6 +370,17 @@ final class HabitsCoordinator: ObservableObject {
         return .done
     }
 
+    /// Sets or clears (nil) a category's accent color. Undoable like any
+    /// structure edit; unknown palette names are stored as-is and simply
+    /// render neutral.
+    func setCategoryColor(_ colorName: String?, for groupID: UUID) {
+        guard let index = groups.firstIndex(where: { $0.id == groupID }),
+              groups[index].color != colorName
+        else { return }
+        snapshotState()
+        groups[index].color = colorName
+    }
+
     /// Renames a subcategory column — likewise just the name field.
     func renameSubcategory(in groupID: UUID, columnID: UUID, to newName: String) -> EditOutcome {
         let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -564,7 +575,8 @@ final class HabitsCoordinator: ObservableObject {
             groups = structure.categories.map { category in
                 HabitGroup(
                     name: category.name,
-                    subcategories: category.subcategories.map { HabitColumn(name: $0) }
+                    subcategories: category.subcategories.map { HabitColumn(name: $0) },
+                    color: category.color
                 )
             }
             var collapsed: Set<UUID> = []
@@ -665,6 +677,7 @@ final class HabitsCoordinator: ObservableObject {
                 name: group.name,
                 subcategories: group.subcategories.map(\.name),
                 collapsed: collapsedGroups.contains(group.id),
+                color: group.color,
                 schedule: schedules[group.id]?.texts,
                 scheduleEffectiveFrom: schedules[group.id].map {
                     Self.dayFormatter.string(from: $0.effectiveFrom)

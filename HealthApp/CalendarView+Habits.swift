@@ -58,9 +58,10 @@ extension CalendarView {
     /// Extra breathing room between category groups' column runs.
     var habitGroupSpacing: CGFloat { 20 }
 
-    /// Floor for the category title/notes column: a bit wider than the
-    /// meals view's Nutrition column.
-    var habitCategoryColumnBaseWidth: CGFloat { summaryColumnWidth + 16 }
+    /// Floor for the category title/notes column: comfortably wider than
+    /// the note boxes, so even short-named categories keep real band
+    /// margins beside their boxes instead of a 4pt sliver.
+    var habitCategoryColumnBaseWidth: CGFloat { summaryColumnWidth + 32 }
 
     /// The category title/notes column, per category: the base width grows
     /// to fit a longer name — measured at the title's font, plus room for
@@ -75,10 +76,45 @@ extension CalendarView {
         return min(max(habitCategoryColumnBaseWidth, needed), habitCategoryColumnBaseWidth + 32)
     }
 
+    /// The category's accent color, resolved from its stored palette name;
+    /// nil for the neutral (uncolored) look.
+    func habitAccent(for group: HabitGroup) -> Color? {
+        HabitPalette.color(named: group.color)
+    }
+
     /// Fill behind each category's header run, marking where one category's
-    /// columns end and the next begin.
-    var habitSectionShading: Color {
-        Color(.secondarySystemBackground).opacity(0.6)
+    /// columns end and the next begin — the accent color when the category
+    /// has one, the neutral gray otherwise.
+    func habitSectionShading(for group: HabitGroup) -> Color {
+        habitAccent(for: group)?.opacity(0.18) ?? Color(.secondarySystemBackground).opacity(0.6)
+    }
+
+    /// Fill for a category's note/plan boxes: the header's shade, so boxes
+    /// read as fixed structure over the lighter column band — per-cell
+    /// washes looked like Cells-mode selection.
+    func habitCellShading(for group: HabitGroup) -> Color {
+        habitAccent(for: group)?.opacity(0.18) ?? Color(.secondarySystemBackground)
+    }
+
+    /// Full-height band behind a colored category's day rows — the "column
+    /// of color" the boxes sit on. Clear when neutral, keeping the plain
+    /// grid background.
+    func habitBandShading(for group: HabitGroup) -> Color {
+        habitAccent(for: group)?.opacity(0.08) ?? .clear
+    }
+
+    /// How far the band overhangs the content's trailing edge, so
+    /// Cells-mode selection washes on the last checkbox column keep band
+    /// color around them instead of running flush to the edge. Plan mode
+    /// drops it: no checkbox columns to contrast with, and its single
+    /// centered box would sit visibly off the widened band's center.
+    var habitBandOverhang: CGFloat { isScheduleHabitsMode ? 0 : 6 }
+
+    /// Cells-mode selection wash. Blue is the app-wide selection color;
+    /// over a colored band it needs more strength than over the plain
+    /// background to keep the same pop.
+    func habitSelectionWash(for group: HabitGroup) -> Color {
+        Color.blue.opacity(habitAccent(for: group) == nil ? 0.12 : 0.2)
     }
 
     /// Width of the add-column button while editing, mirrored by a row
@@ -259,8 +295,34 @@ extension CalendarView {
         warnIfRejected(habits.renameSubcategory(in: groupID, columnID: columnID, to: newName))
     }
 
+    func setCategoryColor(_ colorName: String?, for groupID: UUID) {
+        withAnimation { habits.setCategoryColor(colorName, for: groupID) }
+    }
+
     func removeSubcategory(_ columnID: UUID, from groupID: UUID) {
         habits.removeSubcategory(columnID, from: groupID)
+    }
+
+    /// Column counterpart of `requestCategoryRemoval`, but conditional: a
+    /// column with no stored checks anywhere deletes immediately — the
+    /// warning is keyed to history loss, not structure. A failed stats
+    /// fetch (server down) still asks, with the generic message.
+    func requestColumnRemoval(_ columnID: UUID, from groupID: UUID) {
+        guard let group = habits.group(groupID),
+              let column = group.subcategories.first(where: { $0.id == columnID })
+        else { return }
+        Task {
+            await habits.flushPendingSave()
+            let stats = try? await APIService.fetchHabitCategoryStats(
+                name: group.name, subcategory: column.name
+            )
+            if let stats, stats.checks == 0 {
+                removeSubcategory(columnID, from: groupID)
+                return
+            }
+            columnRemovalChecks = stats?.checks
+            columnPendingRemoval = (groupID, columnID)
+        }
     }
 
     /// Fetches the category's all-time row counts, then raises the

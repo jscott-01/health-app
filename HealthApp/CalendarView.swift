@@ -61,9 +61,17 @@ struct CalendarView: View {
     /// generic warning).
     @State var categoryPendingRemoval: UUID?
     @State var categoryRemovalStats: HabitCategoryStatsDTO?
+    /// Column counterpart — set only when the column has stored checks (or
+    /// the stats fetch failed); empty columns delete without asking. nil
+    /// count means the fetch failed, falling back to the generic warning.
+    @State var columnPendingRemoval: (groupID: UUID, columnID: UUID)?
+    @State var columnRemovalChecks: Int?
     /// A just-added category the horizontal scroll should slide over to —
     /// otherwise a new category can land offscreen with no visible effect.
     @State var pendingCategoryScroll: String?
+    /// The category whose color-swatch popover is open (Layout mode's
+    /// header dot).
+    @State var colorPickingCategory: UUID?
     /// Rename-in-place: tapping a title while editing opens an alert
     /// prefilled with the current name.
     @State var renamingCategory: UUID?
@@ -329,8 +337,8 @@ struct CalendarView: View {
                                 // week-nav buttons into a non-functional
                                 // overflow when this group runs wide).
                                 Picker("Habits Edit Mode", selection: $habitsEditMode) {
-                                    Text("Grid").tag(HabitsEditMode.layout)
                                     Text("Cells").tag(HabitsEditMode.cells)
+                                    Text("Grid").tag(HabitsEditMode.layout)
                                     Text("Plan").tag(HabitsEditMode.schedule)
                                 }
                                 .pickerStyle(.segmented)
@@ -399,7 +407,7 @@ struct CalendarView: View {
                 // set in Plan must not survive into the normal view.
                 habitNoteEditTarget = nil
                 if editing {
-                    habitsEditMode = .layout
+                    habitsEditMode = .cells
                 } else {
                     habits.endEditSession()
                     scheduleDrafts.removeAll()

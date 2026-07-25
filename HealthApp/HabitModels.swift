@@ -28,11 +28,50 @@ struct HabitGroup: Identifiable {
     let id: UUID
     var name: String
     var subcategories: [HabitColumn]
+    /// Palette name of the category's accent color (`HabitPalette`); nil
+    /// keeps the neutral gray look.
+    var color: String?
 
-    init(id: UUID = UUID(), name: String, subcategories: [HabitColumn] = []) {
+    init(id: UUID = UUID(), name: String, subcategories: [HabitColumn] = [], color: String? = nil) {
         self.id = id
         self.name = name
         self.subcategories = subcategories
+        self.color = color
+    }
+}
+
+/// Fixed palette for category color coding, stored by name. System colors
+/// only — calibrated for both appearances, so they stay legible as a
+/// strong header wash and a faint cell wash alike. A free color picker
+/// would trade that guarantee for RGBA plumbing.
+enum HabitPalette {
+    // No cyan: mint/teal/cyan are near-indistinguishable at swatch size,
+    // so the picker carries two of the three — mint and teal, the pair
+    // that also keeps distance from blue. Stored "cyan" still renders
+    // below.
+    static let names = [
+        "red", "orange", "yellow", "green", "mint",
+        "teal", "blue", "indigo", "purple", "pink", "brown",
+    ]
+
+    static func color(named name: String?) -> Color? {
+        switch name {
+        case "red": .red
+        case "orange": .orange
+        case "yellow": .yellow
+        case "green": .green
+        case "mint": .mint
+        case "teal": .teal
+        // Legacy: not offered in the picker, but stored values keep
+        // rendering rather than silently going neutral.
+        case "cyan": .cyan
+        case "blue": .blue
+        case "indigo": .indigo
+        case "purple": .purple
+        case "pink": .pink
+        case "brown": .brown
+        default: nil
+        }
     }
 }
 

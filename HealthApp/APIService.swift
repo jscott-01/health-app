@@ -119,11 +119,12 @@ struct HabitCategoryDTO: Codable {
     let name: String
     let subcategories: [String]
     let collapsed: Bool
+    let color: String?
     let schedule: [String]?
     let scheduleEffectiveFrom: String?
 
     enum CodingKeys: String, CodingKey {
-        case name, subcategories, collapsed, schedule
+        case name, subcategories, collapsed, color, schedule
         case scheduleEffectiveFrom = "schedule_effective_from"
     }
 }
@@ -321,12 +322,16 @@ struct APIService {
         try validate(response, data: data)
     }
 
-    static func fetchHabitCategoryStats(name: String) async throws -> HabitCategoryStatsDTO {
+    static func fetchHabitCategoryStats(name: String, subcategory: String? = nil) async throws -> HabitCategoryStatsDTO {
         var components = URLComponents(
             url: baseURL.appendingPathComponent("habits/category-stats"),
             resolvingAgainstBaseURL: false
         )!
-        components.queryItems = [URLQueryItem(name: "name", value: name)]
+        var queryItems = [URLQueryItem(name: "name", value: name)]
+        if let subcategory {
+            queryItems.append(URLQueryItem(name: "subcategory", value: subcategory))
+        }
+        components.queryItems = queryItems
         let (data, response) = try await URLSession.shared.data(from: components.url!)
         try validate(response, data: data)
         return try decode(HabitCategoryStatsDTO.self, from: data)

@@ -328,6 +328,9 @@ private struct HealthItemForm: View {
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(.blue)
+                        // The glyph is taller than the text line and would
+                        // otherwise inflate this row beyond Combo mode's height.
+                        .frame(height: 20)
                     }
                     if category == "Combo" {
                         Button {
@@ -347,6 +350,9 @@ private struct HealthItemForm: View {
                         .foregroundStyle(.blue)
                     }
                 }
+                // The separator aligns to text content, so in Combo mode it
+                // would start at the "Create" label instead of the row edge.
+                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
 
                 Picker("Category", selection: $category) {
                     Text("Item").tag("Item")

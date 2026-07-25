@@ -62,6 +62,13 @@ struct ContentView: View {
         Binding(get: { effectiveEditMode }, set: { manualEditMode = $0 })
     }
 
+    /// Mirrors HealthRow.isDeleteMode: manual Edit (delete) mode, not the
+    /// recording session's edit mode. Rows hide all expandable content in
+    /// delete mode, so the condense toggle would be a visual no-op there.
+    private var isDeleteMode: Bool {
+        effectiveEditMode == .active && !isRecordingHere
+    }
+
     private var effectiveIsSearching: Bool {
         isRecordingHere || isSearching
     }
@@ -224,6 +231,9 @@ struct ContentView: View {
                     .font(.system(size: 16))
             }
             .buttonStyle(.plain)
+            .disabled(isDeleteMode)
+            .opacity(isDeleteMode ? 0.4 : 1.0)
+            .animation(.default, value: isDeleteMode)
             .padding(.trailing, 2)
             if isReviewingSelectedOnly {
                 Button {

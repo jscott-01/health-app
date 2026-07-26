@@ -106,9 +106,15 @@ extension CalendarView {
     /// How far the band overhangs the content's trailing edge, so
     /// Cells-mode selection washes on the last checkbox column keep band
     /// color around them instead of running flush to the edge. Plan mode
-    /// drops it: no checkbox columns to contrast with, and its single
-    /// centered box would sit visibly off the widened band's center.
-    var habitBandOverhang: CGFloat { isScheduleHabitsMode ? 0 : 6 }
+    /// drops it — no checkbox columns to contrast with, and its single
+    /// centered box would sit visibly off the widened band's center — and
+    /// a collapsed group drops it for the same centering reason (collapse
+    /// never coexists with Cells mode, so nothing is lost).
+    func habitBandOverhang(for group: HabitGroup) -> CGFloat {
+        if isScheduleHabitsMode { return 0 }
+        if !isEditingHabits && collapsedGroups.contains(group.id) { return 0 }
+        return 6
+    }
 
     /// Cells-mode selection wash. Blue is the app-wide selection color;
     /// over a colored band it needs more strength than over the plain
@@ -129,6 +135,77 @@ extension CalendarView {
     /// The subcategory columns actually rendered for a group, capped.
     func visibleSubcategories(of group: HabitGroup) -> [HabitColumn] {
         Array(group.subcategories.prefix(CalendarView.maxHabitSubcategories))
+    }
+
+    /// Preview-only word wrap for the note/plan boxes. TextKit falls back
+    /// to character wrapping when a single token is wider than the line —
+    /// orphaned commas, mid-word hyphens — so previews pre-break the text
+    /// instead: greedy word fill, an overlong token ellipsized on its own
+    /// line, capped at `maxLines` with a trailing ellipsis when more text
+    /// remains. Display only; the stored note is untouched.
+    func habitNotePreview(_ text: String, lineWidth: CGFloat, maxLines: Int = 3) -> String {
+        let style: UIFont.TextStyle = isRegularWidth ? .subheadline : .caption1
+        let font = UIFont.preferredFont(forTextStyle: style)
+        // Margin absorbing SwiftUI/TextKit measurement drift, so a "fits"
+        // verdict here can't wrap into a hidden fourth line there.
+        let limit = lineWidth - 1
+        func width(_ string: String) -> CGFloat {
+            ceil((string as NSString).size(withAttributes: [.font: font]).width)
+        }
+        func ellipsized(_ string: String) -> String {
+            var kept = string
+            while !kept.isEmpty, width(kept + "…") > limit {
+                kept.removeLast()
+            }
+            return kept.trimmingCharacters(in: .whitespaces) + "…"
+        }
+        var lines: [String] = []
+        var current = ""
+        func flush() {
+            if !current.isEmpty {
+                lines.append(current)
+                current = ""
+            }
+        }
+        for paragraph in text.components(separatedBy: .newlines) {
+            if paragraph.trimmingCharacters(in: .whitespaces).isEmpty {
+                flush()
+                lines.append("")
+                continue
+            }
+            for token in paragraph.split(separator: " ").map(String.init) {
+                let candidate = current.isEmpty ? token : current + " " + token
+                if width(candidate) <= limit {
+                    current = candidate
+                } else {
+                    flush()
+                    if width(token) <= limit {
+                        current = token
+                    } else {
+                        lines.append(ellipsized(token))
+                    }
+                }
+            }
+            flush()
+        }
+        guard lines.count > maxLines else { return lines.joined(separator: "\n") }
+        var kept = Array(lines.prefix(maxLines))
+        let last = kept[maxLines - 1]
+        if !last.hasSuffix("…") {
+            kept[maxLines - 1] = width(last + "…") <= limit ? last + "…" : ellipsized(last)
+        }
+        return kept.joined(separator: "\n")
+    }
+
+    /// Full width of one category's stretch of a day row in the normal
+    /// view: the title/notes column plus its checkbox columns, or just the
+    /// title column while collapsed. Keeps the collapsed-face toggle row's
+    /// slots aligned under their categories.
+    func habitGroupStretchWidth(for group: HabitGroup) -> CGFloat {
+        let columnWidth = habitCategoryColumnWidth(for: group.name)
+        guard !collapsedGroups.contains(group.id) else { return columnWidth }
+        let columnCount = max(1, visibleSubcategories(of: group).count)
+        return columnWidth + CGFloat(columnCount) * (slotSpacing + slotWidth)
     }
 
     func habitKey(for date: Date, groupID: UUID, columnID: UUID?) -> HabitCellKey {

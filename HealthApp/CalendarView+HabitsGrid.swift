@@ -180,11 +180,13 @@ extension CalendarView {
                             toggleColumnSelection(groupID: group.id, columnID: column.id)
                         }
                     }
-                    if isEditingHabits {
+                    if isCellsHabitsMode {
+                        // Inert in Cells, where header taps mean selection.
                         columnHeader
                     } else {
                         // Columns reorder within their own group; a drop
-                        // from another group is rejected.
+                        // from another group is rejected. Active in Layout
+                        // too — tap still renames, long-press lifts.
                         columnHeader
                             .draggable(columnRef)
                             .dropDestination(for: DraggedHabitColumn.self) { items, _ in
@@ -220,7 +222,7 @@ extension CalendarView {
         .background(
             RoundedRectangle(cornerRadius: 8)
                 .fill(habitSectionShading(for: group))
-                .padding(.trailing, -habitBandOverhang)
+                .padding(.trailing, -habitBandOverhang(for: group))
         )
         // The column band starts under the header pill, so the pill/band
         // seam and the pill's rounded-corner notches show band color
@@ -229,7 +231,7 @@ extension CalendarView {
         .background(
             UnevenRoundedRectangle(topLeadingRadius: 8, topTrailingRadius: 8)
                 .fill(habitBandShading(for: group))
-                .padding(.trailing, -habitBandOverhang)
+                .padding(.trailing, -habitBandOverhang(for: group))
         )
     }
 
@@ -341,7 +343,9 @@ extension CalendarView {
         // that; name length and note space are unrelated. The 24pt spread
         // leaves ~12pt of band visible on each side.
         let boxWidth = habitCategoryColumnBaseWidth - 24
-        return Text(stored ?? template ?? "")
+        // Pre-broken to the box's text width (6pt padding each side) —
+        // see habitNotePreview for why previews don't use natural wrap.
+        return Text(habitNotePreview(stored ?? template ?? "", lineWidth: boxWidth - 12))
             .font(isRegularWidth ? .subheadline : .caption)
             .foregroundStyle(stored != nil ? Color.primary : Color.secondary)
             .lineLimit(3)
@@ -466,10 +470,29 @@ extension CalendarView {
                         .id(target)
                         .autocorrectionDisabled()
                         .focused($noteBarFocused)
+                        // Room for the clear button, so long lines wrap
+                        // before running under it.
+                        .padding(.trailing, 22)
                 }
                 .font(isRegularWidth ? .body : .subheadline)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
+                .overlay(alignment: .trailing) {
+                    // Standard field-clearing affordance — the alternative
+                    // is select-all + backspace. Emptying a note removes it
+                    // (restoring any schedule template); a plan draft just
+                    // goes blank until Set commits it.
+                    if !text.wrappedValue.isEmpty {
+                        Button {
+                            text.wrappedValue = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.tertiary)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.trailing, 8)
+                    }
+                }
                 .background(
                     RoundedRectangle(cornerRadius: 10)
                         .fill(Color(.secondarySystemBackground))
@@ -494,7 +517,8 @@ extension CalendarView {
         let columnWidth = habitCategoryColumnWidth(for: group.name)
         // Same constant box width as the note cells.
         let boxWidth = habitCategoryColumnBaseWidth - 24
-        return Text(scheduleDrafts[group.id]?[weekdayIndex(of: date)] ?? "")
+        // Same pre-broken preview wrap as the note cells.
+        return Text(habitNotePreview(scheduleDrafts[group.id]?[weekdayIndex(of: date)] ?? "", lineWidth: boxWidth - 12))
             .font(isRegularWidth ? .subheadline : .caption)
             .foregroundStyle(Color.primary)
             .lineLimit(3)
@@ -556,6 +580,44 @@ extension CalendarView {
             }
         }
         .frame(width: habitCategoryColumnWidth(for: group.name), height: slotHeight)
+    }
+
+    /// Below-grid toggle for each collapsed category, flipping its column
+    /// between the checkbox/summary face and the day-notes face. Expanded
+    /// categories keep an empty slot of their full stretch width so the
+    /// icons stay under their columns.
+    var collapsedFaceToggleRow: some View {
+        HStack(spacing: habitGroupSpacing) {
+            ForEach(habitGroups) { group in
+                Group {
+                    if collapsedGroups.contains(group.id) {
+                        Button {
+                            withAnimation {
+                                if collapsedNotesGroups.contains(group.id) {
+                                    collapsedNotesGroups.remove(group.id)
+                                } else {
+                                    collapsedNotesGroups.insert(group.id)
+                                }
+                            }
+                        } label: {
+                            // Shows the current face. "checklist" (not a
+                            // checkbox glyph) so it can't read as one more
+                            // tickable box under the real ones.
+                            Image(systemName: collapsedNotesGroups.contains(group.id) ? "note.text" : "checklist")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Color.clear
+                    }
+                }
+                .frame(width: habitGroupStretchWidth(for: group), height: 26)
+            }
+        }
+        .padding(.leading, 4)
     }
 
     func habitCheckboxCell(for date: Date, group: HabitGroup, columnID: UUID?) -> some View {
@@ -623,7 +685,13 @@ extension CalendarView {
                 // plan, never the week's own notes.
                 scheduleDraftCell(for: date, group: group)
             } else if !isEditingHabits, collapsedGroups.contains(group.id) {
-                if group.subcategories.count <= 1 {
+                if collapsedNotesGroups.contains(group.id) {
+                    // Notes face: the standard note cell — its box already
+                    // fits inside the title-column width, so notes stay
+                    // readable (and tappable into the editor bar) without
+                    // expanding the category.
+                    habitNoteCell(for: date, group: group)
+                } else if group.subcategories.count <= 1 {
                     // A single column — named or still unnamed — collapses
                     // to the live checkbox itself, labeled by the category
                     // title above it, rather than a read-only summary dot.
@@ -666,7 +734,7 @@ extension CalendarView {
                 bottomTrailingRadius: isLastDay ? 8 : 0
             )
             .fill(habitBandShading(for: group))
-            .padding(.trailing, -habitBandOverhang)
+            .padding(.trailing, -habitBandOverhang(for: group))
         )
     }
 
@@ -920,22 +988,40 @@ extension CalendarView {
                         VStack(alignment: .leading, spacing: 0) {
                             habitHeaderRow
                             ForEach(0..<7, id: \.self) { index in
-                                HStack(spacing: habitGroupSpacing) {
-                                    ForEach(habitGroups) { group in
-                                        habitGroupRow(for: weekDates[index], group: group, isLastDay: index == 6)
+                                // Row and divider share a width-hugging
+                                // stack so the divider ends where the last
+                                // category's shading does (plus the same
+                                // trailing overhang), instead of stretching
+                                // across the whole scroll area.
+                                VStack(spacing: 0) {
+                                    HStack(spacing: habitGroupSpacing) {
+                                        ForEach(habitGroups) { group in
+                                            habitGroupRow(for: weekDates[index], group: group, isLastDay: index == 6)
+                                        }
+                                    }
+                                    // Same leading padding as habitHeaderRow, so
+                                    // the cells sit exactly under their headers.
+                                    .padding(.leading, 4)
+                                    .frame(height: rowHeight)
+                                    if index < 6 {
+                                        // The divider tracks the last
+                                        // group's own overhang (zero while
+                                        // collapsed) so it ends flush with
+                                        // that band's edge.
+                                        Divider()
+                                            .padding(.trailing, -(habitGroups.last.map { habitBandOverhang(for: $0) } ?? 0))
                                     }
                                 }
-                                // Same leading padding as habitHeaderRow, so
-                                // the cells sit exactly under their headers.
-                                .padding(.leading, 4)
-                                .frame(height: rowHeight)
-                                if index < 6 { Divider() }
+                                .fixedSize(horizontal: true, vertical: false)
                             }
                             if isLayoutHabitsMode {
                                 habitRemovalRow
                                     .transition(.opacity)
                             } else if isScheduleHabitsMode {
                                 habitScheduleSetRow
+                                    .transition(.opacity)
+                            } else if !isEditingHabits && habitGroups.contains(where: { collapsedGroups.contains($0.id) }) {
+                                collapsedFaceToggleRow
                                     .transition(.opacity)
                             }
                         }

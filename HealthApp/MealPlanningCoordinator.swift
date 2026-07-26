@@ -75,6 +75,11 @@ final class MealPlanningCoordinator: ObservableObject {
     @Published private(set) var calendarUndoStack: [CalendarSnapshot] = []
     @Published private(set) var calendarRedoStack: [CalendarSnapshot] = []
 
+    /// Last save/load failure, shown as the calendar's sync banner —
+    /// silent failures here are how "cleared meals came back" mysteries
+    /// happen. Cleared on the next success (or by dismissing the banner).
+    @Published var syncError: String?
+
     // MARK: Persistence
     //
     // The calendar is windowed: the dictionaries above only ever hold the
@@ -96,6 +101,9 @@ final class MealPlanningCoordinator: ObservableObject {
     private var isApplyingRemoteData = false
     private var hasPendingChanges = false
     private var saveTask: Task<Void, Never>?
+    /// Consecutive save failures. The banner only appears from the second
+    /// one on — a lone blip gets a silent automatic retry instead.
+    private var saveFailureStreak = 0
 
     /// How far the loaded window extends past the visible week on each side.
     private static let bufferWeeks = 2
@@ -155,9 +163,11 @@ final class MealPlanningCoordinator: ObservableObject {
                 end: Self.dayFormatter.string(from: end)
             )
             apply(window, start: start, end: end)
+            syncError = nil
         } catch {
             // Keep whatever is loaded; with no successful fetch for this
             // range, saves stay disabled rather than risking data loss.
+            syncError = "Couldn't load calendar data."
             print("Calendar load failed: \(error)")
         }
     }
@@ -207,7 +217,11 @@ final class MealPlanningCoordinator: ObservableObject {
         }
     }
 
-    private func flushPendingSave() async {
+    /// Internal so CalendarView can land unsent edits when the app
+    /// backgrounds — the debounce window is otherwise lost if iOS kills
+    /// the process, and the server would resurrect the pre-edit state on
+    /// next launch.
+    func flushPendingSave() async {
         saveTask?.cancel()
         if hasPendingChanges {
             await saveLoadedWindow()
@@ -240,10 +254,26 @@ final class MealPlanningCoordinator: ObservableObject {
                 slots: slots,
                 dayCounts: dayCounts
             ))
+            saveFailureStreak = 0
+            syncError = nil
         } catch {
             // Marked dirty again so the next edit (or window change) retries.
             hasPendingChanges = true
+            saveFailureStreak += 1
             print("Calendar save failed: \(error)")
+            if saveFailureStreak == 1 {
+                // Transient blips (backend waking, brief network drop) heal
+                // on retry; hold the banner until a second miss proves it's
+                // a real outage.
+                saveTask?.cancel()
+                saveTask = Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: 4_000_000_000)
+                    guard !Task.isCancelled else { return }
+                    await self?.saveLoadedWindow()
+                }
+            } else {
+                syncError = "Meal changes couldn't be saved — will retry."
+            }
         }
     }
 

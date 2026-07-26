@@ -23,7 +23,7 @@ final class HabitsCoordinator: ObservableObject {
     /// Hard cap on habit categories: generous for real weekly tracking,
     /// structurally hostile to using the grid as a general life database.
     /// Mirrored server-side in PUT /habits/structure.
-    static let maxCategories = 10
+    static let maxCategories = 20
 
     // MARK: Data (persisted)
 
@@ -46,6 +46,9 @@ final class HabitsCoordinator: ObservableObject {
     @Published var copiedNotes: Set<HabitNoteKey> = []
     @Published private(set) var undoStack: [HabitsSnapshot] = []
     @Published private(set) var redoStack: [HabitsSnapshot] = []
+    /// Last save/load failure, shown as the calendar's sync banner.
+    /// Cleared on the next success (or by dismissing the banner).
+    @Published var syncError: String?
     // Not published: every clipboard change co-occurs with a published one
     // (copied markers, selection), which is what re-renders the controls.
     private var checkClipboard: [HabitClipboardCell] = []
@@ -513,6 +516,9 @@ final class HabitsCoordinator: ObservableObject {
     private var isApplyingRemoteData = false
     private var savePending = false
     private var saveTask: Task<Void, Never>?
+    /// Consecutive save failures. The banner only appears from the second
+    /// one on — a lone blip gets a silent automatic retry instead.
+    private var saveFailureStreak = 0
 
     /// How far the loaded window extends past the visible week on each
     /// side, matching the meals calendar's buffer.
@@ -556,10 +562,12 @@ final class HabitsCoordinator: ObservableObject {
                 end: Self.dayFormatter.string(from: end)
             )
             try await apply(structure: structure, days: days, start: start, end: end)
+            syncError = nil
             return true
         } catch {
             // Keep whatever is loaded; with no successful fetch for this
             // range, saves stay disabled rather than risking data loss.
+            syncError = "Couldn't load habits data."
             print("Habits load failed: \(error)")
             return false
         }
@@ -715,9 +723,25 @@ final class HabitsCoordinator: ObservableObject {
         do {
             try await APIService.saveHabitStructure(structure)
             try await APIService.saveHabitDays(days)
+            saveFailureStreak = 0
+            syncError = nil
         } catch {
             savePending = true
+            saveFailureStreak += 1
             print("Habits save failed: \(error)")
+            if saveFailureStreak == 1 {
+                // Transient blips (backend waking, brief network drop) heal
+                // on retry; hold the banner until a second miss proves it's
+                // a real outage.
+                saveTask?.cancel()
+                saveTask = Task {
+                    try? await Task.sleep(nanoseconds: 4_000_000_000)
+                    guard !Task.isCancelled else { return }
+                    await performSave()
+                }
+            } else {
+                syncError = "Habit changes couldn't be saved — will retry."
+            }
         }
     }
 }

@@ -232,6 +232,179 @@ extension CalendarView {
         Dictionary(uniqueKeysWithValues: viewModel.healths.map { ($0.id, $0) })
     }
 
+    /// Unique food names assigned anywhere in the visible week — items by
+    /// title, combos by their ingredient names (the shopping-relevant
+    /// parts). Case-insensitive dedup, first spelling wins; alphabetical
+    /// so variant spellings land adjacent. Deliberately no quantities:
+    /// this is a week summary, not a grocery list (see roadmap note).
+    var weekFoodNames: [String] {
+        let calendar = Calendar.current
+        let byID = healthsByID
+        var namesByKey: [String: String] = [:]
+        func add(_ raw: String) {
+            let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, namesByKey[name.lowercased()] == nil else { return }
+            namesByKey[name.lowercased()] = name
+        }
+        for date in weekDates {
+            let day = calendar.startOfDay(for: date)
+            for index in 0..<slotCount(for: date) {
+                guard let foods = coordinator.assignments[MealSlotKey(date: day, index: index)] else { continue }
+                for id in foods.keys {
+                    guard let item = byID[id] else { continue }
+                    if item.comboItems.isEmpty {
+                        add(item.title)
+                    } else {
+                        for ingredient in item.comboItems {
+                            add(ingredient.name)
+                        }
+                    }
+                }
+            }
+        }
+        return namesByKey.values.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    /// The grouped counterpart of `weekFoodNames`: standalone items on one
+    /// side, combos (with their ingredient lists intact) on the other, so
+    /// it's clear which ingredients belong to which combo. Same dedup
+    /// rules — case-insensitive, first spelling wins, alphabetical.
+    var weekFoodsBreakdown: (items: [String], combos: [(name: String, ingredients: [String])]) {
+        let calendar = Calendar.current
+        let byID = healthsByID
+        var itemsByKey: [String: String] = [:]
+        var combosByKey: [String: (name: String, ingredients: [String])] = [:]
+        for date in weekDates {
+            let day = calendar.startOfDay(for: date)
+            for index in 0..<slotCount(for: date) {
+                guard let foods = coordinator.assignments[MealSlotKey(date: day, index: index)] else { continue }
+                for id in foods.keys {
+                    guard let item = byID[id] else { continue }
+                    let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !title.isEmpty else { continue }
+                    if item.comboItems.isEmpty {
+                        if itemsByKey[title.lowercased()] == nil {
+                            itemsByKey[title.lowercased()] = title
+                        }
+                    } else if combosByKey[title.lowercased()] == nil {
+                        // Ingredients keep the combo's own order — this is
+                        // about composition, not alphabetical scanning.
+                        let ingredients = item.comboItems
+                            .map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines) }
+                            .filter { !$0.isEmpty }
+                        combosByKey[title.lowercased()] = (title, ingredients)
+                    }
+                }
+            }
+        }
+        return (
+            items: itemsByKey.values.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending },
+            combos: combosByKey.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        )
+    }
+
+    /// Share text matching whichever display is active: the combined flat
+    /// list one name per line, or the sectioned breakdown with combo
+    /// ingredients indented under their combo.
+    var weekFoodsShareText: String {
+        if weekFoodsCombined {
+            return weekFoodNames.joined(separator: "\n")
+        }
+        let breakdown = weekFoodsBreakdown
+        var lines: [String] = []
+        if !breakdown.items.isEmpty {
+            lines.append("Items:")
+            lines.append(contentsOf: breakdown.items)
+        }
+        if !breakdown.combos.isEmpty {
+            if !lines.isEmpty { lines.append("") }
+            lines.append("Combos:")
+            for combo in breakdown.combos {
+                lines.append(combo.name)
+                lines.append(contentsOf: combo.ingredients.map { "  - \($0)" })
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// The week-at-a-glance sheet: everything the visible week's meals
+    /// need. Defaults to items and combos in separate sections (combos
+    /// showing their ingredients), with a segmented toggle to the flat
+    /// combined list. Share exports plain text for pasting into whatever
+    /// list app the user already uses — the deliberate alternative to
+    /// building a grocery list.
+    var weekFoodsSheet: some View {
+        NavigationStack {
+            Group {
+                if weekFoodNames.isEmpty {
+                    Text("No meals assigned this week.")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    VStack(spacing: 0) {
+                        Picker("Display", selection: $weekFoodsCombined) {
+                            Text("Items & Combos").tag(false)
+                            Text("Combined").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .padding(.horizontal)
+                        .padding(.top, 8)
+                        // Breathing room before the list's grouped-gray
+                        // background starts.
+                        .padding(.bottom, 10)
+                        if weekFoodsCombined {
+                            List(weekFoodNames, id: \.self) { name in
+                                Text(name)
+                            }
+                        } else {
+                            let breakdown = weekFoodsBreakdown
+                            List {
+                                if !breakdown.items.isEmpty {
+                                    Section("Items") {
+                                        ForEach(breakdown.items, id: \.self) { name in
+                                            Text(name)
+                                        }
+                                    }
+                                }
+                                if !breakdown.combos.isEmpty {
+                                    Section("Combos") {
+                                        ForEach(breakdown.combos, id: \.name) { combo in
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                Text(combo.name)
+                                                ForEach(Array(combo.ingredients.enumerated()), id: \.offset) { _, ingredient in
+                                                    Text(ingredient)
+                                                        .font(.subheadline)
+                                                        .foregroundStyle(.secondary)
+                                                        .padding(.leading, 12)
+                                                }
+                                            }
+                                            .padding(.vertical, 2)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("This Week's Foods")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if !weekFoodNames.isEmpty {
+                    ToolbarItem(placement: .topBarLeading) {
+                        ShareLink(item: weekFoodsShareText)
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") {
+                        showingWeekFoods = false
+                    }
+                }
+            }
+        }
+        .presentationDetents([.large])
+    }
+
     /// Sums the nutrition of every food assigned to any meal slot on the given day,
     /// scaling each by its recorded quantity and applying the same net-carbs
     /// preference used throughout the rest of the app.

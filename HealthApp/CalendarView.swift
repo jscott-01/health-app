@@ -28,7 +28,16 @@ struct CalendarView: View {
     @State var availableWidth: CGFloat = 0
     @State var currentWeekStart = CalendarView.startOfWeek(for: Date())
     @State var showingMonthPicker = false
+    /// The week-at-a-glance foods sheet (unique names, no quantities).
+    @State var showingWeekFoods = false
+    /// Week-foods display: false = items and combos in separate sections
+    /// (combos show their ingredients), true = one flat combined list.
+    @State var weekFoodsCombined = false
     @State private var calendarTab: CalendarTab = .meals
+    /// Collapsed categories showing their day-notes face instead of the
+    /// checkbox/summary one, toggled by the icon below each collapsed
+    /// column. View state only — not persisted, unlike collapse itself.
+    @State var collapsedNotesGroups: Set<UUID> = []
     /// All persistent habit data plus edit-session selection/clipboard/undo
     /// state, with didSet-driven backend sync — see HabitsCoordinator. The
     /// view keeps only UI state below.
@@ -180,6 +189,35 @@ struct CalendarView: View {
         }
     }
 
+    /// Compact sync-failure banner under the week bar. Failures used to
+    /// be console-only, which made "my cleared meals came back"
+    /// impossible to diagnose. Stays until the next successful save/load
+    /// clears it, or the user dismisses it.
+    private func syncErrorBanner(_ message: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.footnote)
+                .foregroundStyle(.orange)
+            Text(message)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button {
+                coordinator.syncError = nil
+                habits.syncError = nil
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color.orange.opacity(0.1))
+        .transition(.opacity)
+    }
+
     /// While editing, undo/redo sits beside the month label and
     /// copy/paste/clear takes the right edge; outside edit mode the right
     /// edge holds the Meals/Habits toggle.
@@ -199,6 +237,18 @@ struct CalendarView: View {
                     habitsUndoRedoControls
                         .padding(.leading, 14)
                         .transition(.opacity)
+                }
+                if calendarTab == .meals {
+                    // Week-at-a-glance foods list, beside the month it
+                    // summarizes.
+                    Button {
+                        showingWeekFoods = true
+                    } label: {
+                        Image(systemName: "list.bullet")
+                            .font(.system(size: 15, weight: .semibold))
+                    }
+                    .padding(.leading, 14)
+                    .transition(.opacity)
                 }
                 Spacer()
                 // While habits editing the Meals/Habits toggle hides,
@@ -256,6 +306,9 @@ struct CalendarView: View {
                     // so the headers don't press against the toolbar.
                     Color.clear
                         .frame(height: 16)
+                }
+                if let syncError = coordinator.syncError ?? habits.syncError {
+                    syncErrorBanner(syncError)
                 }
                 switch calendarTab {
                 case .meals:
@@ -388,6 +441,9 @@ struct CalendarView: View {
                     currentWeekStart = CalendarView.startOfWeek(for: picked)
                 }
             }
+            .sheet(isPresented: $showingWeekFoods) {
+                weekFoodsSheet
+            }
             .background(habitEditAlerts)
             // Leaving the Habits tab ends its edit session so the controls
             // aren't left dangling when the user returns, and closes the
@@ -423,6 +479,11 @@ struct CalendarView: View {
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background {
                     Task { await habits.flushPendingSave() }
+                    // Same backstop for meals: without it, a clear/assign
+                    // made inside the debounce window is lost if iOS kills
+                    // the app, and the server restores the pre-edit state
+                    // on next launch.
+                    Task { await coordinator.flushPendingSave() }
                 }
             }
             .onChange(of: habitsEditMode) { _, mode in

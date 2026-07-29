@@ -16,6 +16,7 @@ struct SettingsView: View {
 struct DisplaySettingsView: View {
     @AppStorage("netCarbsEnabled") private var netCarbsEnabled = true
     @AppStorage("displayFiberEnabled") private var displayFiberEnabled = false
+    @AppStorage("displaySugarEnabled") private var displaySugarEnabled = false
 
     var body: some View {
         Form {
@@ -28,6 +29,11 @@ struct DisplaySettingsView: View {
                 Toggle("Display Fiber", isOn: $displayFiberEnabled)
             } footer: {
                 Text("Show Fiber in the Nutrition details for items and combos.")
+            }
+            Section {
+                Toggle("Display Sugar", isOn: $displaySugarEnabled)
+            } footer: {
+                Text("Show Sugar in the Nutrition details for items and combos.")
             }
         }
         .navigationTitle("Display")

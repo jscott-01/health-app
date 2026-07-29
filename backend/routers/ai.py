@@ -189,7 +189,7 @@ def estimate_nutrition(payload: NutritionEstimateRequest):
             "provide estimated nutritional values.\n\n"
             f"Items:\n{items_text}\n\n"
             "Respond with ONLY a JSON array in this exact format, no other text:\n"
-            '[{"name":"item name","calories":123,"fat":10,"protein":20,"carbs":5,"fiber":2}]\n\n'
+            '[{"name":"item name","calories":123,"fat":10,"protein":20,"carbs":5,"fiber":2,"sugar":3}]\n\n'
             "Rules:\n"
             "- All nutrition values as JSON numbers with no units or quotes; use null if unknown\n"
             "- Estimate based on typical nutritional data\n"
@@ -219,6 +219,7 @@ class BarcodeLookupResponse(BaseModel):
     protein: float | None = None
     carbs: float | None = None
     fiber: float | None = None
+    sugar: float | None = None
     serving: str = ""
 
 
@@ -274,6 +275,7 @@ def lookup_barcode(code: str):
         protein=_nutriment_value(nutriments, f"proteins{suffix}"),
         carbs=_nutriment_value(nutriments, f"carbohydrates{suffix}"),
         fiber=_nutriment_value(nutriments, f"fiber{suffix}"),
+        sugar=_nutriment_value(nutriments, f"sugars{suffix}"),
         serving=product.get("serving_size", "") if has_serving else "100 g",
     )
 

@@ -12,7 +12,7 @@ DB_PATH = Path("./health.db")
 BACKUP_DIR = Path("./backups")
 BACKUP_KEEP = 14
 
-NUTRITION_COLUMNS = ("calories", "fat", "protein", "carbs", "fiber")
+NUTRITION_COLUMNS = ("calories", "fat", "protein", "carbs", "fiber", "sugar")
 
 # check_same_thread=False is required for SQLite under FastAPI's threaded workers.
 engine = create_engine(
@@ -33,6 +33,7 @@ def init_db() -> None:
     _ensure_fiber_column()
     _ensure_habit_color_column()
     _migrate_nutrition_to_real()
+    _ensure_sugar_column()
 
 
 def _snapshot_db() -> None:
@@ -127,6 +128,17 @@ def _ensure_fiber_column() -> None:
         columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(health)")}
         if "fiber" not in columns:
             conn.exec_driver_sql("ALTER TABLE health ADD COLUMN fiber TEXT DEFAULT ''")
+            conn.commit()
+
+
+def _ensure_sugar_column() -> None:
+    """Add the sugar column to health.db files created before sugar existed.
+    REAL from the start (unlike fiber's TEXT) because it postdates the
+    nutrition-to-REAL migration — which is also why it runs after it."""
+    with engine.connect() as conn:
+        columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(health)")}
+        if "sugar" not in columns:
+            conn.exec_driver_sql("ALTER TABLE health ADD COLUMN sugar REAL")
             conn.commit()
 
 

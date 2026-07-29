@@ -554,6 +554,7 @@ private struct HealthRow: View {
     @Environment(\.editMode) private var editMode
     @AppStorage("netCarbsEnabled") private var netCarbsEnabled = true
     @AppStorage("displayFiberEnabled") private var displayFiberEnabled = false
+    @AppStorage("displaySugarEnabled") private var displaySugarEnabled = false
     @State private var showingEdit = false
     @State private var isExpanded = false
     @State private var servingsText: String = "1"
@@ -639,7 +640,7 @@ private struct HealthRow: View {
 
     private var rowContent: some View {
         VStack(alignment: .leading, spacing: 4) {
-            let itemNutrition = Nutrition(calories: health.calories, fat: health.fat, protein: health.protein, carbs: health.carbs, fiber: health.fiber)
+            let itemNutrition = health.nutrition
 
             // Line 1: title · category badge · pencil (or record quantity)
             HStack {
@@ -691,7 +692,7 @@ private struct HealthRow: View {
                                 !health.tags.isEmpty
             if !isDeleteMode && (!isCondensed || (isExpanded && hasExpandable)) {
                 HStack(spacing: 6) {
-                    if health.category == "Item" && !isExpanded, let summary = itemNutrition.summary(netCarbsEnabled: netCarbsEnabled, displayFiberEnabled: displayFiberEnabled) {
+                    if health.category == "Item" && !isExpanded, let summary = itemNutrition.summary(netCarbsEnabled: netCarbsEnabled, displayFiberEnabled: displayFiberEnabled, displaySugarEnabled: displaySugarEnabled) {
                         Text(summary)
                             .font(.caption)
                             .foregroundStyle(.secondary)

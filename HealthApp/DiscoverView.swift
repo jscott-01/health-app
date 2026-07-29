@@ -85,7 +85,7 @@ private func totalNutrition(for item: HealthItem) -> Nutrition {
     let totals = item.nutritionTotals
     // Rounded to whole numbers: Discover cards are compact summaries.
     let fmt: (Double) -> Double? = { $0 > 0 ? $0.rounded() : nil }
-    return Nutrition(calories: fmt(totals.calories), fat: fmt(totals.fat), protein: fmt(totals.protein), carbs: fmt(totals.carbs), fiber: fmt(totals.fiber))
+    return Nutrition(calories: fmt(totals.calories), fat: fmt(totals.fat), protein: fmt(totals.protein), carbs: fmt(totals.carbs), fiber: fmt(totals.fiber), sugar: fmt(totals.sugar))
 }
 
 struct DiscoverView: View {
@@ -300,6 +300,7 @@ private struct DiscoverRow: View {
 
     @AppStorage("netCarbsEnabled") private var netCarbsEnabled = true
     @AppStorage("displayFiberEnabled") private var displayFiberEnabled = false
+    @AppStorage("displaySugarEnabled") private var displaySugarEnabled = false
 
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
@@ -311,7 +312,7 @@ private struct DiscoverRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(recipe.title)
                     .font(.body)
-                if let summary = totalNutrition(for: recipe).summary(netCarbsEnabled: netCarbsEnabled, displayFiberEnabled: displayFiberEnabled) {
+                if let summary = totalNutrition(for: recipe).summary(netCarbsEnabled: netCarbsEnabled, displayFiberEnabled: displayFiberEnabled, displaySugarEnabled: displaySugarEnabled) {
                     Text(summary)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -355,6 +356,7 @@ private struct DiscoverDetailView: View {
     @State private var staple: Bool
     @AppStorage("netCarbsEnabled") private var netCarbsEnabled = true
     @AppStorage("displayFiberEnabled") private var displayFiberEnabled = false
+    @AppStorage("displaySugarEnabled") private var displaySugarEnabled = false
 
     init(recipe: HealthItem, isSaved: Bool, onSave: @escaping (DiscoverSaveOptions) async -> Void, onReset: @escaping () -> Void) {
         self.recipe = recipe
@@ -432,7 +434,7 @@ private struct DiscoverDetailView: View {
                     .opacity(isSaved ? 0.5 : 1)
                 }
             }
-            if let summary = totalNutrition(for: recipe).summary(netCarbsEnabled: netCarbsEnabled, displayFiberEnabled: displayFiberEnabled) {
+            if let summary = totalNutrition(for: recipe).summary(netCarbsEnabled: netCarbsEnabled, displayFiberEnabled: displayFiberEnabled, displaySugarEnabled: displaySugarEnabled) {
                 Section("Nutrition") {
                     Text(summary)
                 }

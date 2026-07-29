@@ -10,6 +10,7 @@ struct ItemDetailView: View {
 
     @AppStorage("netCarbsEnabled") private var netCarbsEnabled = true
     @AppStorage("displayFiberEnabled") private var displayFiberEnabled = false
+    @AppStorage("displaySugarEnabled") private var displaySugarEnabled = false
 
     var body: some View {
         let servings = QuantityMath.parse(servingsText)
@@ -18,10 +19,11 @@ struct ItemDetailView: View {
             fat: health.fat.map { $0 * servings },
             protein: health.protein.map { $0 * servings },
             carbs: health.carbs.map { $0 * servings },
-            fiber: health.fiber.map { $0 * servings }
+            fiber: health.fiber.map { $0 * servings },
+            sugar: health.sugar.map { $0 * servings }
         )
         VStack(alignment: .leading, spacing: 4) {
-            if let summary = nutrition.summary(netCarbsEnabled: netCarbsEnabled, displayFiberEnabled: displayFiberEnabled) {
+            if let summary = nutrition.summary(netCarbsEnabled: netCarbsEnabled, displayFiberEnabled: displayFiberEnabled, displaySugarEnabled: displaySugarEnabled) {
                 Text("Nutrition")
                     .font(.subheadline)
                     .fontWeight(.semibold)
@@ -129,6 +131,7 @@ struct ComboDetailView: View {
 
     @AppStorage("netCarbsEnabled") private var netCarbsEnabled = true
     @AppStorage("displayFiberEnabled") private var displayFiberEnabled = false
+    @AppStorage("displaySugarEnabled") private var displaySugarEnabled = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -162,6 +165,7 @@ struct ComboDetailView: View {
         let totalPro  = activeItems.compactMap(\.protein).reduce(0, +) * servings
         let totalCarb = activeItems.compactMap(\.carbs).reduce(0, +) * servings
         let totalFiber = activeItems.compactMap(\.fiber).reduce(0, +) * servings
+        let totalSugar = activeItems.compactMap(\.sugar).reduce(0, +) * servings
         let hasNutrition = activeItems.contains { !$0.nutrition.isEmpty }
         if health.showNutrition && hasNutrition {
             let totals = Nutrition(
@@ -169,9 +173,10 @@ struct ComboDetailView: View {
                 fat:      totalFat  > 0 ? totalFat  : nil,
                 protein:  totalPro  > 0 ? totalPro  : nil,
                 carbs:    totalCarb > 0 ? totalCarb : nil,
-                fiber:    totalFiber > 0 ? totalFiber : nil
+                fiber:    totalFiber > 0 ? totalFiber : nil,
+                sugar:    totalSugar > 0 ? totalSugar : nil
             )
-            if let summary = totals.summary(netCarbsEnabled: netCarbsEnabled, displayFiberEnabled: displayFiberEnabled) {
+            if let summary = totals.summary(netCarbsEnabled: netCarbsEnabled, displayFiberEnabled: displayFiberEnabled, displaySugarEnabled: displaySugarEnabled) {
                 Text("Nutrition")
                     .font(.subheadline)
                     .fontWeight(.semibold)

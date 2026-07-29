@@ -8,12 +8,13 @@ from sqlmodel import SQLModel, Field
 
 
 class NutritionFields(BaseModel):
-    """The five macro fields. None means unknown/not entered (distinct from 0)."""
+    """The six macro fields. None means unknown/not entered (distinct from 0)."""
     calories: Optional[float] = None
     fat: Optional[float] = None
     protein: Optional[float] = None
     carbs: Optional[float] = None
     fiber: Optional[float] = None
+    sugar: Optional[float] = None
 
 
 class ComboItem(NutritionFields):

@@ -8,8 +8,9 @@ struct ComboItem: Codable, Hashable {
     var protein: Double?
     var carbs: Double?
     var fiber: Double?
+    var sugar: Double?
 
-    init(name: String, quantity: String = "", calories: Double? = nil, fat: Double? = nil, protein: Double? = nil, carbs: Double? = nil, fiber: Double? = nil) {
+    init(name: String, quantity: String = "", calories: Double? = nil, fat: Double? = nil, protein: Double? = nil, carbs: Double? = nil, fiber: Double? = nil, sugar: Double? = nil) {
         self.name = name
         self.quantity = quantity
         self.calories = calories
@@ -17,11 +18,12 @@ struct ComboItem: Codable, Hashable {
         self.protein = protein
         self.carbs = carbs
         self.fiber = fiber
+        self.sugar = sugar
     }
 
     enum CodingKeys: String, CodingKey {
         case name, quantity, calories, fat, protein
-        case carbs, fiber
+        case carbs, fiber, sugar
     }
 
     init(from decoder: Decoder) throws {
@@ -33,10 +35,11 @@ struct ComboItem: Codable, Hashable {
         protein = try? container.decodeIfPresent(Double.self, forKey: .protein)
         carbs = try? container.decodeIfPresent(Double.self, forKey: .carbs)
         fiber = try? container.decodeIfPresent(Double.self, forKey: .fiber)
+        sugar = try? container.decodeIfPresent(Double.self, forKey: .sugar)
     }
 
     var nutrition: Nutrition {
-        Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs, fiber: fiber)
+        Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs, fiber: fiber, sugar: sugar)
     }
 }
 
@@ -66,6 +69,7 @@ struct HealthItem: Identifiable, Codable, Hashable {
     var protein: Double?
     var carbs: Double?
     var fiber: Double?
+    var sugar: Double?
     var comboItems: [ComboItem]
     var instructions: [String]
     var links: [ItemLink]
@@ -77,7 +81,7 @@ struct HealthItem: Identifiable, Codable, Hashable {
         case id, title, category, breakfast, lunch, dinner, snack, staple, calories, fat, protein, instructions, links, tags, source
         case itemDescription = "description"
         case showNutrition = "show_nutrition"
-        case carbs, fiber
+        case carbs, fiber, sugar
         case comboItems = "combo_items"
         case createdAt = "created_at"
     }
@@ -99,6 +103,7 @@ struct HealthItem: Identifiable, Codable, Hashable {
         protein         = try? c.decodeIfPresent(Double.self,       forKey: .protein)
         carbs           = try? c.decodeIfPresent(Double.self,       forKey: .carbs)
         fiber           = try? c.decodeIfPresent(Double.self,       forKey: .fiber)
+        sugar           = try? c.decodeIfPresent(Double.self,       forKey: .sugar)
         comboItems      = (try? c.decodeIfPresent([ComboItem].self, forKey: .comboItems))      ?? []
         instructions    = (try? c.decodeIfPresent([String].self,    forKey: .instructions))    ?? []
         links           = (try? c.decodeIfPresent([ItemLink].self,  forKey: .links))           ?? []
@@ -110,21 +115,22 @@ struct HealthItem: Identifiable, Codable, Hashable {
 
 extension HealthItem {
     var nutrition: Nutrition {
-        Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs, fiber: fiber)
+        Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs, fiber: fiber, sugar: sugar)
     }
 
     /// Raw macro totals: this item's own fields for "Item" category, or the sum of its
     /// combo items for "Combo" category (mirrors the combo detail view's calculation).
-    var nutritionTotals: (calories: Double, fat: Double, protein: Double, carbs: Double, fiber: Double) {
+    var nutritionTotals: (calories: Double, fat: Double, protein: Double, carbs: Double, fiber: Double, sugar: Double) {
         guard category == "Combo" else {
-            return (calories ?? 0, fat ?? 0, protein ?? 0, carbs ?? 0, fiber ?? 0)
+            return (calories ?? 0, fat ?? 0, protein ?? 0, carbs ?? 0, fiber ?? 0, sugar ?? 0)
         }
         let cal   = comboItems.compactMap(\.calories).reduce(0, +)
         let fat   = comboItems.compactMap(\.fat).reduce(0, +)
         let pro   = comboItems.compactMap(\.protein).reduce(0, +)
         let carb  = comboItems.compactMap(\.carbs).reduce(0, +)
         let fiber = comboItems.compactMap(\.fiber).reduce(0, +)
-        return (cal, fat, pro, carb, fiber)
+        let sugar = comboItems.compactMap(\.sugar).reduce(0, +)
+        return (cal, fat, pro, carb, fiber, sugar)
     }
 }
 
@@ -143,6 +149,7 @@ struct NewHealthItem: Codable {
     var protein: Double?
     var carbs: Double?
     var fiber: Double?
+    var sugar: Double?
     var comboItems: [ComboItem]
     var instructions: [String]
     var links: [ItemLink]
@@ -153,7 +160,7 @@ struct NewHealthItem: Codable {
         case title, category, breakfast, lunch, dinner, snack, staple, calories, fat, protein, instructions, links, tags, source
         case itemDescription = "description"
         case showNutrition = "show_nutrition"
-        case carbs, fiber
+        case carbs, fiber, sugar
         case comboItems = "combo_items"
     }
 
@@ -176,6 +183,7 @@ struct NewHealthItem: Codable {
         try c.encode(protein, forKey: .protein)
         try c.encode(carbs, forKey: .carbs)
         try c.encode(fiber, forKey: .fiber)
+        try c.encode(sugar, forKey: .sugar)
         try c.encode(comboItems, forKey: .comboItems)
         try c.encode(instructions, forKey: .instructions)
         try c.encode(links, forKey: .links)
@@ -202,6 +210,7 @@ extension NewHealthItem {
             protein: item.protein,
             carbs: item.carbs,
             fiber: item.fiber,
+            sugar: item.sugar,
             comboItems: item.comboItems,
             instructions: item.instructions,
             links: item.links,

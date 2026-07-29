@@ -491,6 +491,21 @@ extension CalendarView {
                         }
                         .buttonStyle(.plain)
                         .padding(.trailing, 8)
+                    } else if !isScheduleHabitsMode,
+                              let template = scheduleText(for: target.date, groupID: target.groupID) {
+                        // The slot's complementary state: field empty with a
+                        // plan showing through, so one tap adopts the plan
+                        // text for tweaking instead of retyping it. Applying
+                        // stores it as a real note, which also pins this day
+                        // against future plan edits or removal.
+                        Button {
+                            text.wrappedValue = template
+                        } label: {
+                            Image(systemName: "arrow.down.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.trailing, 8)
                     }
                 }
                 .background(

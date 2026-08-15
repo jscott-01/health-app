@@ -192,6 +192,7 @@ def estimate_nutrition(payload: NutritionEstimateRequest):
             '[{"name":"item name","calories":123,"fat":10,"protein":20,"carbs":5,"fiber":2,"sugar":3}]\n\n'
             "Rules:\n"
             "- All nutrition values as JSON numbers with no units or quotes; use null if unknown\n"
+            "- Round all values to whole grams, keeping fiber + sugar ≤ carbs\n"
             "- Estimate based on typical nutritional data\n"
             "- Preserve the exact item name from the input\n"
             "- Return items in the same order as the input"

@@ -26,7 +26,7 @@ router = APIRouter()
 # what must change before multi-user.
 
 LOCAL_USER = "local"
-MAX_HABIT_CATEGORIES = 10
+MAX_HABIT_CATEGORIES = 20
 MAX_HABIT_SUBCATEGORIES = 12
 # Mirrors HabitPalette in the client; category colors are stored by name.
 # "cyan" was dropped from the picker (too close to mint/teal) but stays

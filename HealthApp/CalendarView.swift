@@ -213,7 +213,6 @@ struct CalendarView: View {
                             withAnimation { coordinator.isEditingCalendar.toggle() }
                         } label: {
                             Text("Done")
-                                .fontWeight(.semibold)
                         }
                     } else {
                         Button {

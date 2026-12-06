@@ -307,8 +307,9 @@ struct LinksSection: View {
 }
 
 /// Read-only counterpart of the form's nutrition grid: the same two rows of
-/// three labelled values with dividers, in a filled pill. Unknown values
-/// show a dash so the layout stays fixed.
+/// three values with dividers, but with each label beside its value rather
+/// than above it, since nothing here is typed into. Unknown values show a
+/// dash so the layout stays fixed.
 struct NutritionDisplayGrid: View {
     let nutrition: Nutrition
     let netCarbsEnabled: Bool
@@ -318,16 +319,16 @@ struct NutritionDisplayGrid: View {
     private typealias Cell = (label: String, value: Double?)
 
     var body: some View {
-        VStack(spacing: 10) {
-            row([("Cal", nutrition.calories), ("Fat (g)", nutrition.fat), ("Pro (g)", nutrition.protein)])
+        VStack(spacing: 8) {
+            row([("Cal", nutrition.calories), ("Fat", nutrition.fat), ("Pro", nutrition.protein)])
             row([
-                netCarbsEnabled ? ("Net Carb (g)", nutrition.netCarbs) : ("Carb (g)", nutrition.carbs),
-                ("Fiber (g)", nutrition.fiber),
-                ("Sugar (g)", nutrition.sugar),
+                netCarbsEnabled ? ("Net Carb", nutrition.netCarbs) : ("Carb", nutrition.carbs),
+                ("Fiber", nutrition.fiber),
+                ("Sugar", nutrition.sugar),
             ])
         }
         .padding(.horizontal, filled ? 14 : 0)
-        .padding(.vertical, filled ? 12 : 4)
+        .padding(.vertical, filled ? 10 : 2)
         .background(
             filled ? Color(.secondarySystemBackground) : Color.clear,
             in: RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -336,16 +337,31 @@ struct NutritionDisplayGrid: View {
     }
 
     private func row(_ cells: [Cell]) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 6) {
             ForEach(cells.indices, id: \.self) { index in
                 if index > 0 {
-                    Text("|").foregroundStyle(.secondary)
+                    // A hairline rather than a "|" glyph, which reads heavy
+                    // next to the grey labels.
+                    Rectangle()
+                        .fill(Color.secondary.opacity(0.3))
+                        .frame(width: 1, height: 14)
+                        .padding(.trailing, 4)
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(cells[index].label).font(.caption).foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    // Label at the cell's left, slightly smaller; number
+                    // pushed to its right edge so the numbers line up in
+                    // columns across the two rows.
+                    Text(cells[index].label)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 2)
                     Text(cells[index].value.map(QuantityMath.formatOneDecimal) ?? "–")
+                        .font(.subheadline)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .frame(maxWidth: .infinity)
+                .padding(.trailing, index < cells.count - 1 ? 6 : 0)
             }
         }
     }

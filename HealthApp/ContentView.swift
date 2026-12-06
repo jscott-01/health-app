@@ -744,8 +744,11 @@ private struct HealthRow: View {
             .navigationTitle(health.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
+                // A plain trailing item: .confirmationAction renders bold,
+                // and Done here only closes the sheet.
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { showingDetail = false }
+                        .fontWeight(.regular)
                 }
             }
         }

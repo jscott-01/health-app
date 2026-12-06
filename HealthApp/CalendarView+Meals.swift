@@ -616,6 +616,15 @@ struct MealSlotSheet: View {
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var showingCamera = false
     @State private var showingPhotoLibrary = false
+    /// The sheet's own edit session: rows become selectable and the toolbar
+    /// offers Remove for whatever is selected. Removals can be undone from
+    /// the calendar's Edit mode, like any other slot change.
+    @State private var isSelecting = false
+    @State private var selectedFoods = Set<Int>()
+    @State private var selectedEntries = Set<String>()
+
+    private var selectionCount: Int { selectedFoods.count + selectedEntries.count }
+
     /// A picked or taken photo waiting to be sent, alone or with a note.
     @State private var attachedPhoto: Data?
     @State private var isEstimating = false
@@ -665,50 +674,56 @@ struct MealSlotSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                // The meal's totals lead, above what it's made of.
-                if !foods.isEmpty || !entries.isEmpty {
-                    Section("Nutrition") {
-                        NutritionDisplayGrid(nutrition: nutrition, netCarbsEnabled: netCarbsEnabled, filled: false)
-                    }
+                // The meal's totals lead, above what it's made of. An empty
+                // slot shows them as zeros rather than a placeholder line.
+                Section("Nutrition") {
+                    NutritionDisplayGrid(nutrition: nutrition, netCarbsEnabled: netCarbsEnabled, filled: false)
                 }
 
+                if !foods.isEmpty || !entries.isEmpty {
                 Section {
-                    if foods.isEmpty && entries.isEmpty {
-                        Text("Nothing planned yet.")
-                            .foregroundStyle(.secondary)
-                    }
                     ForEach(foods, id: \.health.id) { food in
-                        MealSlotFoodRow(title: food.health.title, quantity: food.quantity) { quantity in
-                            updateFoods { $0[food.health.id] = quantity }
-                        } onBeginEditing: {
-                            coordinator.snapshotCalendarState()
-                        }
-                    }
-                    .onDelete { offsets in
-                        let ids = offsets.map { foods[$0].health.id }
-                        coordinator.snapshotCalendarState()
-                        updateFoods { assigned in ids.forEach { assigned[$0] = nil } }
-                    }
-                    ForEach(entries) { entry in
-                        NavigationLink {
-                            MealEntryForm(existing: entry) { saveEntry($0) }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(entry.name)
-                                if let summary = entry.nutrition.summary(netCarbsEnabled: netCarbsEnabled) {
-                                    Text(summary)
-                                        .font(.caption)
+                        if isSelecting {
+                            selectableRow(isSelected: selectedFoods.contains(food.health.id)) {
+                                toggle(food.health.id, in: &selectedFoods)
+                            } content: {
+                                HStack {
+                                    Text(food.health.title)
+                                    Spacer()
+                                    Text(QuantityMath.formatAsFraction(food.quantity))
                                         .foregroundStyle(.secondary)
-                                        .lineLimit(1)
                                 }
+                            }
+                        } else {
+                            MealSlotFoodRow(title: food.health.title, quantity: food.quantity) { quantity in
+                                updateFoods { $0[food.health.id] = quantity }
+                            } onBeginEditing: {
+                                coordinator.snapshotCalendarState()
                             }
                         }
                     }
                     .onDelete { offsets in
-                        let ids = Set(offsets.map { entries[$0].id })
-                        coordinator.snapshotCalendarState()
-                        updateEntries { $0.removeAll { ids.contains($0.id) } }
+                        removeFoods(offsets.map { foods[$0].health.id })
                     }
+                    ForEach(entries) { entry in
+                        if isSelecting {
+                            selectableRow(isSelected: selectedEntries.contains(entry.id)) {
+                                toggle(entry.id, in: &selectedEntries)
+                            } content: {
+                                entryLabel(entry)
+                            }
+                        } else {
+                            NavigationLink {
+                                MealEntryForm(existing: entry) { saveEntry($0) }
+                            } label: {
+                                entryLabel(entry)
+                            }
+                        }
+                    }
+                    .onDelete { offsets in
+                        removeEntries(Set(offsets.map { entries[$0].id }))
+                    }
+                }
                 }
 
                 Section {
@@ -819,15 +834,43 @@ struct MealSlotSheet: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                // Shows the red remove buttons on each food; swipe-to-remove
+                // Edit makes the rows selectable for Remove; swipe-to-remove
                 // alone gives no visible hint that foods can be taken out.
                 ToolbarItem(placement: .topBarLeading) {
-                    if !foods.isEmpty || !entries.isEmpty {
-                        EditButton()
+                    // A hand-rolled EditButton that ends with a checkmark (the
+                    // system's standard confirm look: white on a blue circle),
+                    // so the sheet never shows two "Done"s side by side.
+                    if isSelecting {
+                        Button {
+                            endSelecting()
+                        } label: {
+                            Image(systemName: "checkmark")
+                                .accessibilityLabel("Finish editing")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.blue)
+                    } else if !foods.isEmpty || !entries.isEmpty {
+                        Button("Edit") {
+                            withAnimation { isSelecting = true }
+                        }
+                        .fontWeight(.regular)
                     }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                // While editing, Remove takes Done's place; the checkmark
+                // ends the session and brings Done back. (A plain trailing
+                // item rather than .confirmationAction, which renders bold.)
+                ToolbarItem(placement: .topBarTrailing) {
+                    if isSelecting {
+                        Button(role: .destructive) {
+                            removeSelected()
+                        } label: {
+                            Text(selectionCount == 0 ? "Delete" : "Delete (\(selectionCount))")
+                        }
+                        .disabled(selectionCount == 0)
+                    } else {
+                        Button("Done") { dismiss() }
+                            .fontWeight(.regular)
+                    }
                 }
             }
         }
@@ -849,6 +892,68 @@ struct MealSlotSheet: View {
                 attach(compressedJPEG(from: data))
             }
         }
+    }
+
+    private func entryLabel(_ entry: MealEntry) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(entry.name)
+            if let summary = entry.nutrition.summary(netCarbsEnabled: netCarbsEnabled) {
+                Text(summary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    /// A row in the edit session: a selection circle, and the whole row
+    /// toggles it.
+    private func selectableRow<Content: View>(
+        isSelected: Bool,
+        toggle: @escaping () -> Void,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                .font(.title3)
+                .foregroundStyle(isSelected ? Color.blue : Color.secondary.opacity(0.5))
+            content()
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(perform: toggle)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func toggle<ID: Hashable>(_ id: ID, in selection: inout Set<ID>) {
+        if selection.contains(id) { selection.remove(id) } else { selection.insert(id) }
+    }
+
+    /// Removes everything selected as one change (one step of the
+    /// calendar's undo), then ends the edit session.
+    private func removeSelected() {
+        guard selectionCount > 0 else { return }
+        coordinator.snapshotCalendarState()
+        withAnimation {
+            updateFoods { assigned in selectedFoods.forEach { assigned[$0] = nil } }
+            updateEntries { $0.removeAll { selectedEntries.contains($0.id) } }
+        }
+        endSelecting()
+    }
+
+    private func removeFoods(_ ids: [Int]) {
+        coordinator.snapshotCalendarState()
+        updateFoods { assigned in ids.forEach { assigned[$0] = nil } }
+    }
+
+    private func removeEntries(_ ids: Set<String>) {
+        coordinator.snapshotCalendarState()
+        updateEntries { $0.removeAll { ids.contains($0.id) } }
+    }
+
+    private func endSelecting() {
+        withAnimation { isSelecting = false }
+        selectedFoods.removeAll()
+        selectedEntries.removeAll()
     }
 
     private func attach(_ photo: Data) {

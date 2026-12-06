@@ -18,7 +18,6 @@
 		AAAAAAAAAAAAAAAAAAAAAA34 /* Nutrition.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA32 /* Nutrition.swift */; };
 		AAAAAAAAAAAAAAAAAAAAAA35 /* DraftList.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA33 /* DraftList.swift */; };
 		AAAAAAAAAAAAAAAAAAAAAA36 /* FlowLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA37 /* FlowLayout.swift */; };
-		AAAAAAAAAAAAAAAAAAAAAA38 /* DiscoverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA39 /* DiscoverView.swift */; };
 		AAAAAAAAAAAAAAAAAAAAAA40 /* BarcodeScanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA41 /* BarcodeScanView.swift */; };
 		AAAAAAAAAAAAAAAAAAAAAA42 /* CameraCaptureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA43 /* CameraCaptureView.swift */; };
 		AAAAAAAAAAAAAAAAAAAAAA44 /* ComboEditView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA45 /* ComboEditView.swift */; };
@@ -48,7 +47,6 @@
 		AAAAAAAAAAAAAAAAAAAAAA32 /* Nutrition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Nutrition.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA33 /* DraftList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DraftList.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA37 /* FlowLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowLayout.swift; sourceTree = "<group>"; };
-		AAAAAAAAAAAAAAAAAAAAAA39 /* DiscoverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscoverView.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA41 /* BarcodeScanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BarcodeScanView.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA43 /* CameraCaptureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraCaptureView.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA45 /* ComboEditView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComboEditView.swift; sourceTree = "<group>"; };
@@ -105,7 +103,6 @@
 				AAAAAAAAAAAAAAAAAAAAAA32 /* Nutrition.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA33 /* DraftList.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA37 /* FlowLayout.swift */,
-				AAAAAAAAAAAAAAAAAAAAAA39 /* DiscoverView.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA41 /* BarcodeScanView.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA43 /* CameraCaptureView.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA45 /* ComboEditView.swift */,
@@ -204,7 +201,6 @@
 				AAAAAAAAAAAAAAAAAAAAAA34 /* Nutrition.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA35 /* DraftList.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA36 /* FlowLayout.swift in Sources */,
-				AAAAAAAAAAAAAAAAAAAAAA38 /* DiscoverView.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA40 /* BarcodeScanView.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA42 /* CameraCaptureView.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA44 /* ComboEditView.swift in Sources */,

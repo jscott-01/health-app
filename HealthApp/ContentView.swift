@@ -4,7 +4,6 @@ struct ContentView: View {
     @EnvironmentObject private var coordinator: MealPlanningCoordinator
     @EnvironmentObject private var viewModel: HealthViewModel
     @State private var showingAdd = false
-    @State private var showingDiscover = false
     @State private var selection = Set<Int>()
     @State private var manualEditMode: EditMode = .inactive
     @State private var activeFilters = Set<String>()
@@ -481,12 +480,6 @@ struct ContentView: View {
                             } label: {
                                 Image(systemName: "fork.knife.circle")
                             }
-                            Button {
-                                showingDiscover = true
-                            } label: {
-                                Image(systemName: "sparkles")
-                            }
-                            .padding(.leading, 12)
                             Button { Task { await viewModel.undo() } } label: {
                                 Image(systemName: "arrow.uturn.backward")
                             }
@@ -507,9 +500,6 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showingAdd) {
                 AddHealthView(availableTags: availableTags) { item in await viewModel.addHealth(item) }
-            }
-            .sheet(isPresented: $showingDiscover) {
-                DiscoverView()
             }
             .sheet(isPresented: $showingTagFilter) {
                 TagFilterView(viewModel: viewModel, selectedTags: activeTagFilters) { newSelection in

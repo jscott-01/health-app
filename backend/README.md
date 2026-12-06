@@ -72,7 +72,6 @@ curl -X POST http://127.0.0.1:8000/health \
 - `routers/` — `health`, `calendar`, `habits`, `ai`
 - `models.py` — SQLModel tables + request/response schemas
 - `database.py` — engine, startup migrations, daily backup, per-request session
-- `seed_library.py`, `data/`, `scripts/` — library recipe and USDA food data
 - `tests/` — pytest suite
 
 The SQLite file `health.db` is created automatically on first run, and copied

@@ -26,6 +26,9 @@
 		AAAAAAAAAAAAAAAAAAAAAA51 /* MealPlanningCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA50 /* MealPlanningCoordinator.swift */; };
 		AAAAAAAAAAAAAAAAAAAAAA53 /* QuantityMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA52 /* QuantityMath.swift */; };
 		AAAAAAAAAAAAAAAAAAAAAA55 /* HealthRowDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA54 /* HealthRowDetails.swift */; };
+		AAAAAAAAAAAAAAAAAAAAAA63 /* MealSlotSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA62 /* MealSlotSheet.swift */; };
+		AAAAAAAAAAAAAAAAAAAAAA65 /* HealthRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA64 /* HealthRow.swift */; };
+		AAAAAAAAAAAAAAAAAAAAAA67 /* TagViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA66 /* TagViews.swift */; };
 		AAAAAAAAAAAAAAAAAAAAAA57 /* TagSelectSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA56 /* TagSelectSection.swift */; };
 /* End PBXBuildFile section */
 
@@ -50,6 +53,9 @@
 		AAAAAAAAAAAAAAAAAAAAAA50 /* MealPlanningCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealPlanningCoordinator.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA52 /* QuantityMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuantityMath.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA54 /* HealthRowDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthRowDetails.swift; sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAA62 /* MealSlotSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealSlotSheet.swift; sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAA64 /* HealthRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthRow.swift; sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAA66 /* TagViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagViews.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA56 /* TagSelectSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagSelectSection.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -101,6 +107,9 @@
 				AAAAAAAAAAAAAAAAAAAAAA50 /* MealPlanningCoordinator.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA52 /* QuantityMath.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA54 /* HealthRowDetails.swift */,
+				AAAAAAAAAAAAAAAAAAAAAA62 /* MealSlotSheet.swift */,
+				AAAAAAAAAAAAAAAAAAAAAA64 /* HealthRow.swift */,
+				AAAAAAAAAAAAAAAAAAAAAA66 /* TagViews.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA56 /* TagSelectSection.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA21 /* Assets.xcassets */,
 			);
@@ -194,6 +203,9 @@
 				AAAAAAAAAAAAAAAAAAAAAA51 /* MealPlanningCoordinator.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA53 /* QuantityMath.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA55 /* HealthRowDetails.swift in Sources */,
+				AAAAAAAAAAAAAAAAAAAAAA63 /* MealSlotSheet.swift in Sources */,
+				AAAAAAAAAAAAAAAAAAAAAA65 /* HealthRow.swift in Sources */,
+				AAAAAAAAAAAAAAAAAAAAAA67 /* TagViews.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA57 /* TagSelectSection.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

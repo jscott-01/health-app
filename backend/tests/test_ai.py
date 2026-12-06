@@ -1,0 +1,275 @@
+"""The AI router's pure helpers and its rate limiter. Nothing here reaches
+the network or the Anthropic API: Claude is stubbed, and the URL-safety
+cases use IP literals so no DNS lookup happens."""
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+
+from routers import ai
+
+
+def message(text):
+    return SimpleNamespace(content=[SimpleNamespace(text=text)])
+
+
+# ── Response parsing ─────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("raw", [
+    '{"title": "Soup"}',
+    '  {"title": "Soup"}\n',
+    '```json\n{"title": "Soup"}\n```',
+    '```\n{"title": "Soup"}\n```',
+])
+def test_parse_ai_json_accepts_bare_and_fenced_json(raw):
+    assert ai._parse_ai_json(message(raw)) == {"title": "Soup"}
+
+
+def test_parse_ai_json_maps_garbage_to_502():
+    with pytest.raises(HTTPException) as error:
+        ai._parse_ai_json(message("Sure! Here's your recipe:"))
+    assert error.value.status_code == 502
+
+
+@pytest.mark.parametrize("carbs, fiber, expected", [
+    (30, 8, 22),
+    (30, None, 30),
+    (5, 9, 0),        # clamped, never negative
+    (None, 4, None),  # unknown carbs stays unknown
+    (0, 0, 0),
+])
+def test_compute_net_carbs(carbs, fiber, expected):
+    assert ai._compute_net_carbs(carbs, fiber) == expected
+
+
+# ── URL handling ─────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("url", [
+    "http://127.0.0.1:8000/health",
+    "http://localhost/admin",
+    "http://10.0.0.5/",
+    "http://192.168.1.20/",
+    "http://169.254.169.254/latest/meta-data/",
+    "ftp://8.8.8.8/file",
+    "file:///etc/passwd",
+    "http:///nohost",
+])
+def test_url_safety_rejects_internal_and_non_http_targets(url):
+    with pytest.raises(HTTPException) as error:
+        ai._validate_url_safety(url)
+    assert error.value.status_code == 400
+
+
+def test_url_safety_allows_public_addresses():
+    ai._validate_url_safety("https://8.8.8.8/recipe")
+
+
+@pytest.mark.parametrize("url, expected", [
+    ("https://www.youtube.com/watch?v=abc123&t=10s", "abc123"),
+    ("https://youtu.be/abc123?si=x", "abc123"),
+    ("https://m.youtube.com/shorts/abc123", "abc123"),
+    ("https://www.youtube.com/embed/abc123", "abc123"),
+    ("https://www.youtube.com/channel/abc123", None),
+    ("https://example.com/watch?v=abc123", None),
+])
+def test_youtube_video_id(url, expected):
+    assert ai._youtube_video_id(url) == expected
+
+
+def test_host_matches_subdomains_but_not_lookalikes():
+    assert ai._host_matches("https://www.tiktok.com/@a/video/1", ai.VIDEO_PAGE_HOSTS)
+    assert ai._host_matches("https://tiktok.com/x", ai.VIDEO_PAGE_HOSTS)
+    assert not ai._host_matches("https://nottiktok.com/x", ai.VIDEO_PAGE_HOSTS)
+    assert not ai._host_matches("https://tiktok.com.evil.example/x", ai.VIDEO_PAGE_HOSTS)
+
+
+def test_extract_recipe_jsonld_finds_recipe_in_graph_and_skips_bad_blocks():
+    html = """
+    <script type="application/ld+json">{not json</script>
+    <script type="application/ld+json">{"@type": "WebSite", "name": "x"}</script>
+    <script type='application/ld+json'>
+      {"@graph": [{"@type": "Person"}, {"@type": ["Recipe", "Thing"], "name": "Soup"}]}
+    </script>
+    """
+    assert ai._extract_recipe_jsonld(html)["name"] == "Soup"
+    assert ai._extract_recipe_jsonld("<html><body>no data</body></html>") is None
+
+
+def test_vtt_to_text_strips_cues_tags_and_rolling_repeats():
+    vtt = """WEBVTT
+Kind: captions
+Language: en
+
+1
+00:00:00.000 --> 00:00:02.000
+add <c>two cups</c> of flour
+
+2
+00:00:02.000 --> 00:00:04.000
+add two cups of flour
+
+00:00:04.000 --> 00:00:06.000
+then stir
+"""
+    assert ai._vtt_to_text(vtt) == "add two cups of flour then stir"
+
+
+# ── Rate limiting and the estimate endpoint ──────────────────────────────────
+
+@pytest.fixture
+def claude(monkeypatch):
+    """Replace the Claude call with a stub that records how often it ran."""
+    calls = []
+
+    def fake_ask(model, content, system=None):
+        calls.append(content)
+        return [{"name": "oats", "calories": 150, "fat": 3, "protein": 5,
+                 "carbs": 27, "fiber": 4, "sugar": None}]
+
+    monkeypatch.setattr(ai, "_ask_claude", fake_ask)
+    return calls
+
+
+def estimate(client, client_id="device-a"):
+    return client.post(
+        "/nutrition/estimate",
+        json={"items": [{"name": "oats", "quantity": "1/2 cup"}]},
+        headers={"X-Client-ID": client_id},
+    )
+
+
+def test_estimate_adds_server_computed_net_carbs(client, claude):
+    response = estimate(client)
+    assert response.status_code == 200
+    (item,) = response.json()["items"]
+    assert item["net_carbs"] == 23
+    assert item["sugar"] is None
+    assert "oats, 1/2 cup" in claude[0]
+
+
+def test_burst_limit_blocks_before_reaching_claude(client, claude, monkeypatch):
+    monkeypatch.setattr(ai, "AI_BURST_LIMIT", 2)
+    assert estimate(client).status_code == 200
+    assert estimate(client).status_code == 200
+    assert estimate(client).status_code == 429
+    assert len(claude) == 2
+    # Limits are per client: another device is unaffected.
+    assert estimate(client, "device-b").status_code == 200
+
+
+def test_daily_limit_blocks_and_is_per_client(client, claude, monkeypatch):
+    monkeypatch.setattr(ai, "AI_DAILY_LIMIT", 2)
+    assert estimate(client).status_code == 200
+    assert estimate(client).status_code == 200
+    blocked = estimate(client)
+    assert blocked.status_code == 429
+    assert "today's AI limit" in blocked.json()["detail"]
+    assert len(claude) == 2
+    assert estimate(client, "device-b").status_code == 200
+
+
+def test_daily_limit_survives_a_restart(client, claude, monkeypatch):
+    """The burst window is in-memory; the daily count is in the database."""
+    monkeypatch.setattr(ai, "AI_DAILY_LIMIT", 1)
+    assert estimate(client).status_code == 200
+    ai._recent_ai_calls.clear()
+    assert estimate(client).status_code == 429
+
+
+def test_failed_calls_still_count_against_quota(client, monkeypatch):
+    def failing(model, content, system=None):
+        raise HTTPException(status_code=503, detail="down")
+
+    monkeypatch.setattr(ai, "_ask_claude", failing)
+    monkeypatch.setattr(ai, "AI_DAILY_LIMIT", 1)
+    assert estimate(client).status_code == 503
+    assert estimate(client).status_code == 429
+
+
+# ── Recipe endpoints: tolerating off-format replies ──────────────────────────
+
+def stub_claude(monkeypatch, reply):
+    seen = {}
+
+    def fake_ask(model, content, system=None):
+        seen["model"] = model
+        return reply
+
+    monkeypatch.setattr(ai, "_ask_claude", fake_ask)
+    return seen
+
+
+def generate(client, **body):
+    return client.post("/combo/generate", json={"description": "soup", **body})
+
+
+def edit(client):
+    return client.post("/combo/edit", json={
+        "combo_items": [{"name": "egg", "quantity": "2"}],
+        "instructions": ["Whisk"],
+        "edit_instruction": "double it",
+    })
+
+
+def test_generate_returns_recipe_and_uses_fast_model_without_image(client, monkeypatch):
+    seen = stub_claude(monkeypatch, {
+        "title": "Soup",
+        "combo_items": [{"name": "carrot", "quantity": "2"}],
+        "instructions": ["Chop", "Simmer"],
+    })
+    body = generate(client).json()
+    assert body["title"] == "Soup"
+    assert [item["name"] for item in body["combo_items"]] == ["carrot"]
+    assert body["instructions"] == ["Chop", "Simmer"]
+    assert seen["model"] == ai.MODEL_FAST
+
+
+def test_generate_uses_smart_model_for_images(client, monkeypatch):
+    seen = stub_claude(monkeypatch, {"title": "Soup"})
+    assert generate(client, image_base64="aGk=").status_code == 200
+    assert seen["model"] == ai.MODEL_SMART
+
+
+@pytest.mark.parametrize("reply", [[{"name": "carrot"}], "just text", None, 3])
+def test_non_object_reply_is_a_502_not_a_crash(client, monkeypatch, reply):
+    stub_claude(monkeypatch, reply)
+    for response in (generate(client), edit(client)):
+        assert response.status_code == 502
+        assert "unexpected format" in response.json()["detail"]
+
+
+def test_one_malformed_ingredient_does_not_discard_the_rest(client, monkeypatch):
+    stub_claude(monkeypatch, {
+        "title": None,
+        "combo_items": [
+            {"name": "carrot", "quantity": "2"},
+            {"quantity": "1 cup"},            # no name
+            "onion",                          # not an object
+            {"name": "salt", "calories": "lots"},
+            {"name": "stock", "quantity": "1 l", "unit": "ignored"},
+        ],
+        "instructions": ["Chop", 7, None, "Simmer"],
+    })
+    for response in (generate(client), edit(client)):
+        body = response.json()
+        assert response.status_code == 200
+        assert [item["name"] for item in body["combo_items"]] == ["carrot", "stock"]
+        assert body["instructions"] == ["Chop", "Simmer"]
+    assert generate(client).json()["title"] == ""
+
+
+def test_wrongly_typed_lists_become_empty(client, monkeypatch):
+    stub_claude(monkeypatch, {"combo_items": "carrot, onion", "instructions": {"1": "Chop"}})
+    body = edit(client).json()
+    assert body == {"combo_items": [], "instructions": []}
+
+
+@pytest.mark.parametrize("reply", [
+    {"items": []},
+    [{"calories": 100}],
+    ["oats"],
+    [{"name": "oats", "calories": "many"}],
+])
+def test_estimate_rejects_off_format_replies_with_502(client, monkeypatch, reply):
+    stub_claude(monkeypatch, reply)
+    assert estimate(client).status_code == 502

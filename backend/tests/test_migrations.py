@@ -1,0 +1,185 @@
+"""init_db() runs unattended on every startup against the only copy of the
+data, so the ad hoc migrations and the daily snapshot get their own tests."""
+import json
+import sqlite3
+from datetime import date
+
+import database
+
+# The schema as it was before tags, source, fiber, sugar and habit colors
+# existed, with nutrition stored as TEXT ('' = unknown).
+OLD_SCHEMA = """
+CREATE TABLE health (
+    id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    category TEXT NOT NULL,
+    breakfast BOOLEAN NOT NULL,
+    lunch BOOLEAN NOT NULL,
+    dinner BOOLEAN NOT NULL,
+    snack BOOLEAN NOT NULL,
+    staple BOOLEAN NOT NULL,
+    description TEXT NOT NULL,
+    show_quantity BOOLEAN NOT NULL,
+    show_nutrition BOOLEAN NOT NULL,
+    created_at DATETIME NOT NULL,
+    calories TEXT,
+    fat TEXT,
+    protein TEXT,
+    carbs TEXT,
+    combo_items JSON,
+    instructions JSON,
+    links JSON
+);
+CREATE TABLE habitcategory (
+    id INTEGER PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    subcategories JSON,
+    collapsed BOOLEAN NOT NULL,
+    schedule JSON,
+    schedule_effective_from TEXT
+);
+"""
+
+
+def make_old_database(path):
+    conn = sqlite3.connect(path)
+    conn.executescript(OLD_SCHEMA)
+    conn.execute(
+        "INSERT INTO health VALUES (1, 'Oats', 'Item', 1, 0, 0, 0, 1, 'plain', 0, 0,"
+        " '2026-01-01 08:00:00.000000', '150', '', 'abc', '27.5', '[]', '[]', '[]')"
+    )
+    combo_items = json.dumps([
+        {"name": "egg", "quantity": "2", "calories": "140", "fat": "", "protein": "12.5"},
+        {"name": "salt", "quantity": ""},
+    ])
+    conn.execute(
+        "INSERT INTO health VALUES (2, 'Omelette', 'Combo', 1, 0, 0, 0, 0, '', 0, 1,"
+        " '2026-01-02 08:00:00.000000', '', '', '', '', ?, ?, ?)",
+        (combo_items, json.dumps(["Whisk", "Cook"]),
+         json.dumps([{"title": "", "url": "https://example.com"}])),
+    )
+    conn.execute(
+        "INSERT INTO habitcategory VALUES (1, 'local', 'Fitness', 0, '[\"Cardio\"]', 0, NULL, NULL)"
+    )
+    conn.commit()
+    conn.close()
+
+
+def column_types(path, table):
+    conn = sqlite3.connect(path)
+    try:
+        return {row[1]: row[2].upper() for row in conn.execute(f"PRAGMA table_info({table})")}
+    finally:
+        conn.close()
+
+
+def test_old_database_is_upgraded_without_losing_rows(db, client_factory):
+    make_old_database(db)
+
+    with client_factory() as client:
+        items = client.get("/health").json()
+        structure = client.get("/habits/structure").json()
+
+    types = column_types(db, "health")
+    for column in database.NUTRITION_COLUMNS:
+        assert types[column] in ("REAL", "FLOAT"), column
+    assert {"tags", "source"} <= types.keys()
+    assert "color" in column_types(db, "habitcategory")
+
+    oats, omelette = items
+    assert oats["title"] == "Oats"
+    assert oats["description"] == "plain"
+    assert oats["breakfast"] is True and oats["staple"] is True
+    # '150' → 150.0, '' → unknown, garbage → unknown, new columns → unknown.
+    assert oats["calories"] == 150.0
+    assert oats["fat"] is None
+    assert oats["protein"] is None
+    assert oats["carbs"] == 27.5
+    assert oats["fiber"] is None
+    assert oats["sugar"] is None
+    assert oats["tags"] == []
+    assert oats["source"] == "user"
+
+    assert omelette["calories"] is None
+    assert omelette["show_nutrition"] is True
+    egg, salt = omelette["combo_items"]
+    assert egg["calories"] == 140.0
+    assert egg["fat"] is None
+    assert egg["protein"] == 12.5
+    assert salt["name"] == "salt" and salt["calories"] is None
+    assert omelette["instructions"] == ["Whisk", "Cook"]
+    assert omelette["links"] == [{"title": "", "url": "https://example.com"}]
+
+    assert structure["categories"] == [{
+        "name": "Fitness", "subcategories": ["Cardio"], "collapsed": False,
+        "color": None, "schedule": None, "schedule_effective_from": None,
+    }]
+
+
+def test_upgraded_database_accepts_new_writes(db, client_factory):
+    make_old_database(db)
+    with client_factory() as client:
+        created = client.post("/health", json={"title": "New", "sugar": 4, "tags": ["t"]})
+        assert created.status_code == 201
+        assert created.json()["id"] == 3
+        patched = client.patch("/health/1", json={"fiber": 4.5}).json()
+        assert patched["fiber"] == 4.5
+        assert patched["calories"] == 150.0
+
+
+def test_init_db_is_idempotent(db, client_factory):
+    make_old_database(db)
+    with client_factory() as client:
+        first = client.get("/health").json()
+    database.init_db()
+    with client_factory() as client:
+        assert client.get("/health").json() == first
+    conn = sqlite3.connect(db)
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    conn.close()
+    assert "health_old" not in tables
+
+
+def test_fresh_database_starts_empty_with_no_backup(db, client_factory, tmp_path):
+    assert not db.exists()
+    with client_factory() as client:
+        assert client.get("/health").json() == []
+        assert client.get("/habits/structure").json() == {"categories": []}
+    assert not (tmp_path / "backups").exists()
+
+
+def test_snapshot_is_taken_before_migrating(db, tmp_path):
+    """The backup must hold the pre-migration file, not the migrated one."""
+    make_old_database(db)
+    database.init_db()
+    backup = tmp_path / "backups" / f"health-{date.today().isoformat()}.db"
+    assert backup.exists()
+    assert column_types(backup, "health")["calories"] == "TEXT"
+    assert column_types(db, "health")["calories"] in ("REAL", "FLOAT")
+
+
+def test_snapshot_is_once_per_day_and_prunes_old_copies(db, tmp_path):
+    make_old_database(db)
+    backups = tmp_path / "backups"
+    backups.mkdir()
+    old_names = [f"health-2025-01-{day:02d}.db" for day in range(1, 21)]
+    for name in old_names:
+        (backups / name).write_bytes(b"old")
+
+    database.init_db()
+    today = backups / f"health-{date.today().isoformat()}.db"
+    first_copy = today.read_bytes()
+
+    # A later startup the same day must not overwrite the day's snapshot.
+    conn = sqlite3.connect(db)
+    conn.execute("DELETE FROM health")
+    conn.commit()
+    conn.close()
+    database.init_db()
+    assert today.read_bytes() == first_copy
+
+    remaining = sorted(p.name for p in backups.glob("health-*.db"))
+    assert len(remaining) == database.BACKUP_KEEP
+    assert remaining == old_names[-(database.BACKUP_KEEP - 1):] + [today.name]

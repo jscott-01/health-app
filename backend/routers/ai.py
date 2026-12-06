@@ -17,7 +17,7 @@ import trafilatura
 import yt_dlp
 from dotenv import load_dotenv
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sqlmodel import Session, select
 from youtube_transcript_api import YouTubeTranscriptApi
 from youtube_transcript_api._errors import NoTranscriptFound
@@ -30,6 +30,10 @@ from models import AIUsage, ComboItem, ItemLink, NutritionFields
 load_dotenv()
 
 router = APIRouter()
+
+# Model IDs live here so a model upgrade is a one-line change.
+MODEL_FAST = "claude-haiku-4-5-20251001"   # recipe pages that arrive already structured
+MODEL_SMART = "claude-sonnet-4-6"          # images, unstructured pages, edits, nutrition
 
 # ── AI rate limiting ──────────────────────────────────────────────────────────
 #
@@ -172,6 +176,33 @@ def _ask_claude(model: str, content, system: str | None = None) -> dict | list:
     return _parse_ai_json(message)
 
 
+BAD_SHAPE_DETAIL = "AI returned a response in an unexpected format. Try again."
+
+
+def _expect_object(parsed) -> dict:
+    """The recipe prompts ask for a JSON object; anything else (a bare list,
+    a string) becomes a friendly 502 instead of an AttributeError → 500."""
+    if not isinstance(parsed, dict):
+        raise HTTPException(status_code=502, detail=BAD_SHAPE_DETAIL)
+    return parsed
+
+
+def _parse_combo_items(raw) -> list[ComboItem]:
+    """Every well-formed ingredient, in order. A malformed entry is skipped
+    on its own rather than discarding the whole list."""
+    items: list[ComboItem] = []
+    for entry in raw if isinstance(raw, list) else []:
+        try:
+            items.append(ComboItem(**entry))
+        except (TypeError, ValidationError):
+            continue
+    return items
+
+
+def _parse_instructions(raw) -> list[str]:
+    return [step for step in raw if isinstance(step, str)] if isinstance(raw, list) else []
+
+
 @router.post(
     "/nutrition/estimate",
     response_model=NutritionEstimateResponse,
@@ -183,7 +214,7 @@ def estimate_nutrition(payload: NutritionEstimateRequest):
     )
 
     parsed = _ask_claude(
-        model="claude-sonnet-4-6",
+        model=MODEL_SMART,
         content=(
             "You are a nutrition expert. For each food item and quantity listed, "
             "provide estimated nutritional values.\n\n"
@@ -199,9 +230,16 @@ def estimate_nutrition(payload: NutritionEstimateRequest):
         ),
     )
 
+    # The app matches results to ingredients by position, so one malformed
+    # entry can't be skipped here — the whole reply is rejected instead.
+    if not isinstance(parsed, list):
+        raise HTTPException(status_code=502, detail=BAD_SHAPE_DETAIL)
     results = []
     for item in parsed:
-        result = NutritionResult(**item)
+        try:
+            result = NutritionResult(**item)
+        except (TypeError, ValidationError):
+            raise HTTPException(status_code=502, detail=BAD_SHAPE_DETAIL)
         result.net_carbs = _compute_net_carbs(result.carbs, result.fiber)
         results.append(result)
 
@@ -560,7 +598,7 @@ def generate_combo(payload: ComboGenerateRequest):
         if not is_structured:
             use_sonnet = True
 
-    model = "claude-sonnet-4-6" if use_sonnet else "claude-haiku-4-5-20251001"
+    model = MODEL_SMART if use_sonnet else MODEL_FAST
 
     context_parts = []
     if payload.description.strip():
@@ -614,21 +652,19 @@ def generate_combo(payload: ComboGenerateRequest):
         })
     message_content.append({"type": "text", "text": user_text})
 
-    parsed = _ask_claude(model=model, content=message_content, system=system_prompt)
-
-    try:
-        combo_items = [ComboItem(**item) for item in parsed.get("combo_items", [])]
-    except Exception:
-        combo_items = []
+    parsed = _expect_object(
+        _ask_claude(model=model, content=message_content, system=system_prompt)
+    )
+    combo_items = _parse_combo_items(parsed.get("combo_items"))
 
     links: list[ItemLink] = []
     if source_url:
         links.append(ItemLink(url=source_url, title="Recipe Source"))
 
     return ComboGenerateResponse(
-        title=parsed.get("title", ""),
+        title=str(parsed.get("title") or ""),
         combo_items=combo_items,
-        instructions=parsed.get("instructions", []),
+        instructions=_parse_instructions(parsed.get("instructions")),
         links=links,
     )
 
@@ -682,14 +718,11 @@ def edit_combo(payload: ComboEditRequest):
         f"Requested edit: {instruction}"
     )
 
-    parsed = _ask_claude(model="claude-sonnet-4-6", content=user_text, system=system_prompt)
-
-    try:
-        combo_items = [ComboItem(**item) for item in parsed.get("combo_items", [])]
-    except Exception:
-        combo_items = []
+    parsed = _expect_object(
+        _ask_claude(model=MODEL_SMART, content=user_text, system=system_prompt)
+    )
 
     return ComboEditResponse(
-        combo_items=combo_items,
-        instructions=parsed.get("instructions", []),
+        combo_items=_parse_combo_items(parsed.get("combo_items")),
+        instructions=_parse_instructions(parsed.get("instructions")),
     )

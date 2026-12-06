@@ -67,18 +67,77 @@ struct ComboEditResponse: Decodable {
     }
 }
 
-/// One stored meal slot. Dates are "yyyy-MM-dd" and times "HH:mm" strings —
+/// One stored meal slot. Dates are "yyyy-MM-dd" strings —
 /// the calendar is a local-day grid, so wall-clock strings avoid the SQLite
 /// timezone round-trip problem the custom date decoder exists to patch.
 struct CalendarSlotDTO: Codable {
     let date: String
     let slotIndex: Int
-    let time: String?
     let foods: [Int: Double]
+    let entries: [MealEntry]
 
     enum CodingKeys: String, CodingKey {
-        case date, time, foods
+        case date, foods, entries
         case slotIndex = "slot_index"
+    }
+
+    init(date: String, slotIndex: Int, foods: [Int: Double], entries: [MealEntry]) {
+        self.date = date
+        self.slotIndex = slotIndex
+        self.foods = foods
+        self.entries = entries
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        date = try c.decode(String.self, forKey: .date)
+        slotIndex = try c.decode(Int.self, forKey: .slotIndex)
+        foods = try c.decodeIfPresent([Int: Double].self, forKey: .foods) ?? [:]
+        entries = try c.decodeIfPresent([MealEntry].self, forKey: .entries) ?? []
+    }
+}
+
+/// A one-off meal logged straight onto a calendar slot — typed, or estimated
+/// from a description or photo — without becoming a food in the list.
+/// Nutrition is for the whole amount eaten; nil means unknown.
+struct MealEntry: Codable, Hashable, Identifiable {
+    var id: String = UUID().uuidString
+    var name: String
+    var calories: Double?
+    var fat: Double?
+    var protein: Double?
+    var carbs: Double?
+    var fiber: Double?
+    var sugar: Double?
+
+    var nutrition: Nutrition {
+        Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs, fiber: fiber, sugar: sugar)
+    }
+}
+
+struct MealEstimateRequest: Encodable {
+    let description: String
+    let imageBase64: String?
+    let imageMediaType: String?
+
+    enum CodingKeys: String, CodingKey {
+        case description
+        case imageBase64 = "image_base64"
+        case imageMediaType = "image_media_type"
+    }
+}
+
+struct MealEstimateResponse: Decodable {
+    let name: String
+    let calories: Double?
+    let fat: Double?
+    let protein: Double?
+    let carbs: Double?
+    let fiber: Double?
+    let sugar: Double?
+
+    var nutrition: Nutrition {
+        Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs, fiber: fiber, sugar: sugar)
     }
 }
 
@@ -113,21 +172,6 @@ struct CalendarWindowUpdate: Encodable {
     enum CodingKeys: String, CodingKey {
         case start, end, slots
         case dayCounts = "day_counts"
-    }
-}
-
-struct BarcodeLookupResult: Decodable {
-    let title: String
-    let calories: Double?
-    let fat: Double?
-    let protein: Double?
-    let carbs: Double?
-    let fiber: Double?
-    let sugar: Double?
-    let serving: String
-
-    var nutrition: Nutrition {
-        Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs, fiber: fiber, sugar: sugar)
     }
 }
 
@@ -212,16 +256,16 @@ struct APIService {
         try await put("calendar", body: window)
     }
 
+    static func estimateMeal(_ request: MealEstimateRequest) async throws -> MealEstimateResponse {
+        try await send("POST", "meal/estimate", body: request)
+    }
+
     static func generateCombo(_ request: ComboGenerateRequest) async throws -> ComboGenerateResponse {
         try await send("POST", "combo/generate", body: request)
     }
 
     static func editCombo(_ request: ComboEditRequest) async throws -> ComboEditResponse {
         try await send("POST", "combo/edit", body: request)
-    }
-
-    static func lookupBarcode(_ code: String) async throws -> BarcodeLookupResult {
-        try await get("barcode/\(code)")
     }
 
     static func estimateNutrition(for items: [ComboItem]) async throws -> [NutritionResult] {

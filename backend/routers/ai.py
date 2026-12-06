@@ -1,6 +1,6 @@
-"""AI-backed endpoints (nutrition estimation, combo generation/editing,
-video/URL ingestion) plus the Open Food Facts barcode lookup, all behind
-the per-client rate limiter that protects the prepaid API credits."""
+"""AI-backed endpoints (nutrition and one-off meal estimation, combo generation/editing,
+video/URL ingestion), all behind the per-client rate limiter that protects
+the prepaid API credits."""
 import ipaddress
 import json
 import os
@@ -246,77 +246,67 @@ def estimate_nutrition(payload: NutritionEstimateRequest):
     return NutritionEstimateResponse(items=results)
 
 
-# ── Barcode lookup (Open Food Facts) ──────────────────────────────────────────
+# ── One-off meal estimation ───────────────────────────────────────────────────
 
-OPEN_FOOD_FACTS_URL = "https://world.openfoodfacts.org/api/v2/product/{code}.json"
-
-
-class BarcodeLookupResponse(BaseModel):
-    title: str = ""
-    calories: float | None = None
-    fat: float | None = None
-    protein: float | None = None
-    carbs: float | None = None
-    fiber: float | None = None
-    sugar: float | None = None
-    serving: str = ""
+class MealEstimateRequest(BaseModel):
+    description: str = ""
+    image_base64: str | None = None
+    image_media_type: str | None = None
 
 
-def _nutriment_value(nutriments: dict, key: str) -> float | None:
-    value = nutriments.get(key)
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
+class MealEstimateResponse(NutritionFields):
+    name: str = ""
 
 
-@router.get("/barcode/{code}", response_model=BarcodeLookupResponse)
-def lookup_barcode(code: str):
-    code = code.strip()
-    if not code.isdigit():
-        raise HTTPException(status_code=400, detail="Barcode must be numeric")
+@router.post(
+    "/meal/estimate",
+    response_model=MealEstimateResponse,
+    dependencies=[Depends(enforce_ai_rate_limit)],
+)
+def estimate_meal(payload: MealEstimateRequest):
+    """Names a meal and estimates its nutrition from a description, a photo,
+    or both — for one-off calendar entries that never join the food list."""
+    description = payload.description.strip()
+    if not description and not payload.image_base64:
+        raise HTTPException(status_code=400, detail="Describe the meal or add a photo")
 
-    try:
-        with httpx.Client(
-            timeout=10.0,
-            headers={"User-Agent": "HealthApp/1.0 (personal use; contact: n/a)"},
-        ) as client:
-            response = client.get(
-                OPEN_FOOD_FACTS_URL.format(code=code),
-                params={"fields": "product_name,nutriments,serving_size"},
-            )
-    except httpx.TimeoutException:
-        raise HTTPException(status_code=400, detail="Barcode lookup timed out")
-    except httpx.RequestError as e:
-        raise HTTPException(status_code=400, detail=f"Could not reach barcode database: {e}")
-
-    if response.status_code == 404:
-        raise HTTPException(status_code=404, detail="No product found for this barcode")
-    if response.status_code >= 400:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Barcode database returned {response.status_code}",
-        )
-
-    data = response.json()
-    if data.get("status") != 1 or "product" not in data:
-        raise HTTPException(status_code=404, detail="No product found for this barcode")
-
-    product = data["product"]
-    nutriments = product.get("nutriments", {})
-    has_serving = "energy-kcal_serving" in nutriments
-    suffix = "_serving" if has_serving else "_100g"
-
-    return BarcodeLookupResponse(
-        title=product.get("product_name", ""),
-        calories=_nutriment_value(nutriments, f"energy-kcal{suffix}"),
-        fat=_nutriment_value(nutriments, f"fat{suffix}"),
-        protein=_nutriment_value(nutriments, f"proteins{suffix}"),
-        carbs=_nutriment_value(nutriments, f"carbohydrates{suffix}"),
-        fiber=_nutriment_value(nutriments, f"fiber{suffix}"),
-        sugar=_nutriment_value(nutriments, f"sugars{suffix}"),
-        serving=product.get("serving_size", "") if has_serving else "100 g",
+    system_prompt = (
+        "You are a nutrition expert. The user is logging one meal they ate, given as a text "
+        "description, a photo, or both. Identify it and estimate its nutrition.\n\n"
+        "Respond with ONLY valid JSON in this exact format, no other text:\n"
+        '{"name":"short meal name","calories":123,"fat":10,"protein":20,"carbs":5,"fiber":2,"sugar":3}\n\n'
+        "Rules:\n"
+        "- name: a short plain name for the meal, at most six words\n"
+        "- Give totals for the whole amount described or shown; when no amount is given, "
+        "assume one typical serving\n"
+        "- If the photo shows a nutrition facts label, use the label's values for one serving "
+        "instead of estimating\n"
+        "- All nutrition values as JSON numbers with no units or quotes; use null if unknown\n"
+        "- Round all values to whole numbers, keeping fiber + sugar ≤ carbs"
     )
+
+    content: list[dict] = []
+    if payload.image_base64:
+        content.append({
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": payload.image_media_type or "image/jpeg",
+                "data": payload.image_base64,
+            },
+        })
+    content.append({"type": "text", "text": description or "Estimate this meal."})
+
+    parsed = _expect_object(_ask_claude(model=MODEL_SMART, content=content, system=system_prompt))
+    try:
+        result = MealEstimateResponse(
+            **{field: parsed.get(field) for field in NutritionFields.model_fields}
+        )
+    except ValidationError:
+        raise HTTPException(status_code=502, detail=BAD_SHAPE_DETAIL)
+    name = parsed.get("name")
+    result.name = name.strip() if isinstance(name, str) and name.strip() else description[:60]
+    return result
 
 
 # ── Combo generation ──────────────────────────────────────────────────────────

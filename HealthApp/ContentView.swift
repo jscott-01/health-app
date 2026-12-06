@@ -24,13 +24,11 @@ struct ContentView: View {
     @FocusState private var searchFocused: Bool
 
     /// True while foods can be picked for meal slots: either an explicit
-    /// recording flow is running, or the calendar's edit session is open in
-    /// Meals focus (so switching to this tab mid-edit lands directly in the
-    /// record-meals view). Times focus deliberately doesn't count — that
-    /// session is about slot times, not foods.
+    /// recording flow is running, or the calendar's edit session is open
+    /// (so switching to this tab mid-edit lands directly in the
+    /// record-meals view).
     private var isRecordingSession: Bool {
-        coordinator.isActive ||
-            (coordinator.isEditingCalendar && coordinator.calendarEditFocus == .meals)
+        coordinator.isActive || coordinator.isEditingCalendar
     }
 
     private var isReviewingSelectedOnly: Bool {
@@ -91,14 +89,6 @@ struct ContentView: View {
         activeTagFilters = savedActiveTagFilters
         searchText = savedSearchText
         showRecordingSelectedOnly = false
-    }
-
-    private func enterRecordingMeal(preselecting id: Int? = nil) {
-        withAnimation {
-            coordinator.begin()
-            coordinator.selectedFoodIDs = id.map { Set([$0]) } ?? []
-            showRecordingSelectedOnly = false
-        }
     }
 
     /// Shortcut for adding a single item/combo: skips this tab's own
@@ -475,16 +465,10 @@ struct ContentView: View {
                         }
                     } else {
                         HStack(spacing: 2) {
-                            Button {
-                                enterRecordingMeal()
-                            } label: {
-                                Image(systemName: "fork.knife.circle")
-                            }
                             Button { Task { await viewModel.undo() } } label: {
                                 Image(systemName: "arrow.uturn.backward")
                             }
                             .disabled(!viewModel.canUndo)
-                            .padding(.leading, 12)
                             Button { Task { await viewModel.redo() } } label: {
                                 Image(systemName: "arrow.uturn.forward")
                             }
@@ -543,10 +527,9 @@ private struct HealthRow: View {
     @EnvironmentObject private var coordinator: MealPlanningCoordinator
     @Environment(\.editMode) private var editMode
     @AppStorage("netCarbsEnabled") private var netCarbsEnabled = true
-    @AppStorage("displayFiberEnabled") private var displayFiberEnabled = false
-    @AppStorage("displaySugarEnabled") private var displaySugarEnabled = false
     @State private var showingEdit = false
-    @State private var isExpanded = false
+    /// The detail sheet: nutrition, servings, ingredients, instructions, tags.
+    @State private var showingDetail = false
     @State private var servingsText: String = "1"
     @State private var isEditingServings = false
     @State private var recordServingsText: String = "1"
@@ -583,15 +566,17 @@ private struct HealthRow: View {
             // to deselect. Kept as a stable modifier (rather than an if/else branch)
             // so toggling the filter doesn't tear down and rebuild the row, which was
             // causing its selection checkmark to flicker off and back on.
-            .gesture(TapGesture().onEnded {}, including: isReviewingSelection ? .all : .subviews)
-        .onChange(of: editMode?.wrappedValue) { _, mode in
-            if mode == .active { isExpanded = false }
-        }
-        // Condense back to collapsed whenever the "filter to selected" toggle
-        // turns on, so switching into that filtered view doesn't carry over
-        // whatever rows the user happened to have expanded beforehand.
-        .onChange(of: isReviewingSelection) { wasReviewing, reviewing in
-            if !wasReviewing && reviewing { isExpanded = false }
+            //
+            // Outside edit mode (no recording, no delete selection) the same
+            // gesture makes a tap anywhere on the row open its detail sheet.
+            .gesture(
+                TapGesture().onEnded {
+                    if editMode?.wrappedValue != .active { showingDetail = true }
+                },
+                including: isReviewingSelection || editMode?.wrappedValue != .active ? .all : .subviews
+            )
+        .sheet(isPresented: $showingDetail) {
+            detailSheet
         }
         // Record-mode quantity is a one-time-use value for the current recording
         // session: reset it back to the saved Servings default once recording
@@ -635,16 +620,13 @@ private struct HealthRow: View {
             // Line 1: title · category badge · pencil (or record quantity)
             HStack {
                 Text(health.title)
-                // Item rows are always expandable now that the servings
-                // editor lives in their detail view.
-                if !isDeleteMode &&
-                   ((health.category == "Combo" && (!health.comboItems.isEmpty || !health.instructions.isEmpty || !health.links.isEmpty)) ||
-                    health.category == "Item" ||
-                    !health.tags.isEmpty) {
+                // While recording, a row tap selects the food, so the detail
+                // sheet gets its own button.
+                if isRecording {
                     Button {
-                        withAnimation(.easeInOut(duration: 0.2)) { isExpanded.toggle() }
+                        showingDetail = true
                     } label: {
-                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                        Image(systemName: "info.circle")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .padding(4)
@@ -676,20 +658,17 @@ private struct HealthRow: View {
                 }
             }
 
-            // Line 2: chevron + truncated items (combo) · · · B L D S ★
-            let hasExpandable = (health.category == "Combo" && (!health.comboItems.isEmpty || !health.instructions.isEmpty || !health.links.isEmpty)) ||
-                                health.category == "Item" ||
-                                !health.tags.isEmpty
-            if !isDeleteMode && (!isCondensed || (isExpanded && hasExpandable)) {
+            // Line 2: nutrition (item) or ingredients (combo) · · · B L D S ★
+            if !isDeleteMode && !isCondensed {
                 HStack(spacing: 6) {
-                    if health.category == "Item" && !isExpanded, let summary = itemNutrition.summary(netCarbsEnabled: netCarbsEnabled, displayFiberEnabled: displayFiberEnabled, displaySugarEnabled: displaySugarEnabled) {
+                    if health.category == "Item", let summary = itemNutrition.summary(netCarbsEnabled: netCarbsEnabled) {
                         Text(summary)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }
-                    if !isCondensed && health.category == "Combo" && !isExpanded && !health.comboItems.isEmpty {
+                    if health.category == "Combo" && !health.comboItems.isEmpty {
                         Text(health.comboItems.map(\.name).joined(separator: ", "))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
@@ -711,50 +690,66 @@ private struct HealthRow: View {
                         .padding(.leading, 2)
                 }
             }
-
-            // Servings + description + links (items only, expanded)
-            if isExpanded && health.category == "Item" {
-                ItemDetailView(
-                    health: health,
-                    servingsText: $servingsText,
-                    isEditingServings: $isEditingServings
-                )
-            }
-
-            // Line 3: expanded combo detail
-            if isExpanded && health.category == "Combo" && (!health.comboItems.isEmpty || !health.instructions.isEmpty || !health.links.isEmpty) {
-                ComboDetailView(
-                    health: health,
-                    servingsText: $servingsText,
-                    isEditingServings: $isEditingServings,
-                    disabledItems: $disabledItems,
-                    disabledInstructions: $disabledInstructions
-                )
-            }
-
-            // Tags (expanded, both categories)
-            if isExpanded && !health.tags.isEmpty {
-                // Expanded items always render at least the servings row.
-                let hasOtherExpandedContent = health.category == "Item"
-                    || !health.comboItems.isEmpty || !health.instructions.isEmpty || !health.links.isEmpty
-                if hasOtherExpandedContent { Spacer().frame(height: 8) }
-                FlowLayout(spacing: 6) {
-                    ForEach(health.tags, id: \.self) { tag in
-                        Text(tag)
-                            .font(.caption2)
-                            .fontWeight(.semibold)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(Color.gray.opacity(0.15))
-                            .foregroundStyle(Color.gray)
-                            .clipShape(Capsule())
-                    }
-                }
-                .padding(.leading, 6)
-                .padding(.trailing, 6)
-            }
         }
         .contentShape(Rectangle())
+    }
+
+    /// The food's full detail, shown as a sheet like a calendar meal slot's.
+    /// Servings and strike-through state stay in the row, so they survive
+    /// closing and reopening the sheet.
+    private var detailSheet: some View {
+        let hasComboDetail = !health.comboItems.isEmpty || !health.instructions.isEmpty || !health.links.isEmpty
+        return NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    if health.category == "Item" {
+                        ItemDetailView(
+                            health: health,
+                            servingsText: $servingsText,
+                            isEditingServings: $isEditingServings
+                        )
+                    } else if hasComboDetail {
+                        ComboDetailView(
+                            health: health,
+                            servingsText: $servingsText,
+                            isEditingServings: $isEditingServings,
+                            disabledItems: $disabledItems,
+                            disabledInstructions: $disabledInstructions
+                        )
+                    } else if health.tags.isEmpty {
+                        Text("No details yet.")
+                            .foregroundStyle(.secondary)
+                    }
+                    if !health.tags.isEmpty {
+                        if health.category == "Item" || hasComboDetail { Spacer().frame(height: 8) }
+                        FlowLayout(spacing: 6) {
+                            ForEach(health.tags, id: \.self) { tag in
+                                Text(tag)
+                                    .font(.caption2)
+                                    .fontWeight(.semibold)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(Color.gray.opacity(0.15))
+                                    .foregroundStyle(Color.gray)
+                                    .clipShape(Capsule())
+                            }
+                        }
+                        .padding(.horizontal, 6)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+            .navigationTitle(health.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { showingDetail = false }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 
     private func recordValueEditor(text: Binding<String>) -> some View {

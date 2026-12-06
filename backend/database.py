@@ -33,6 +33,7 @@ def init_db() -> None:
     _ensure_fiber_column()
     _migrate_nutrition_to_real()
     _ensure_sugar_column()
+    _ensure_calendar_entries_column()
 
 
 def _snapshot_db() -> None:
@@ -138,6 +139,16 @@ def _ensure_sugar_column() -> None:
         columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(health)")}
         if "sugar" not in columns:
             conn.exec_driver_sql("ALTER TABLE health ADD COLUMN sugar REAL")
+            conn.commit()
+
+
+def _ensure_calendar_entries_column() -> None:
+    """Add the entries column to calendarslot tables created before one-off
+    meal entries existed. Existing rows read back as an empty list."""
+    with engine.connect() as conn:
+        columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(calendarslot)")}
+        if "entries" not in columns:
+            conn.exec_driver_sql("ALTER TABLE calendarslot ADD COLUMN entries JSON DEFAULT '[]'")
             conn.commit()
 
 

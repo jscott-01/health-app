@@ -31,6 +31,13 @@ CREATE TABLE health (
     instructions JSON,
     links JSON
 );
+CREATE TABLE calendarslot (
+    id INTEGER PRIMARY KEY,
+    date TEXT NOT NULL,
+    slot_index INTEGER NOT NULL,
+    time TEXT,
+    foods JSON
+);
 CREATE TABLE habitcategory (
     id INTEGER PRIMARY KEY,
     user_id TEXT NOT NULL,
@@ -62,6 +69,10 @@ def make_old_database(path):
          json.dumps([{"title": "", "url": "https://example.com"}])),
     )
     conn.execute(
+        "INSERT INTO calendarslot VALUES (1, '2026-01-05', 2, '12:30', '{\"1\": 1.5}')"
+    )
+    conn.execute("INSERT INTO calendarslot VALUES (2, '2026-01-06', 0, '07:00', '{}')")
+    conn.execute(
         "INSERT INTO habitcategory VALUES (1, 'local', 'Fitness', 0, '[\"Cardio\"]', 0, NULL, NULL)"
     )
     conn.commit()
@@ -81,11 +92,18 @@ def test_old_database_is_upgraded_without_losing_rows(db, client_factory):
 
     with client_factory() as client:
         items = client.get("/health").json()
+        calendar = client.get("/calendar", params={"start": "2026-01-01", "end": "2026-02-01"}).json()
 
     types = column_types(db, "health")
     for column in database.NUTRITION_COLUMNS:
         assert types[column] in ("REAL", "FLOAT"), column
     assert {"tags", "source"} <= types.keys()
+    # Slots saved before one-off entries existed read back with none. The
+    # old `time` column is ignored, and a slot that held only a time is gone.
+    assert calendar["slots"] == [{
+        "date": "2026-01-05", "slot_index": 2, "foods": {"1": 1.5}, "entries": [],
+    }]
+
     # Leftover tables from removed features are left alone, not dropped.
     assert "name" in column_types(db, "habitcategory")
 

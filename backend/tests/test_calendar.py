@@ -21,19 +21,23 @@ def get(client, params=ALL):
     return response.json()
 
 
-def slot(date, index=0, time=None, foods=None):
-    return {"date": date, "slot_index": index, "time": time, "foods": foods or {}}
+def slot(date, index=0, foods=None, entries=None):
+    return {"date": date, "slot_index": index, "foods": foods or {}, "entries": entries or []}
+
+
+def entry(name="Airport sandwich", **nutrition):
+    return {"id": "e1", "name": name, **nutrition}
 
 
 def test_round_trip(client):
     put(
         client, WEEK_A,
-        slots=[slot("2026-01-05", 1, "08:30", {"7": 1.5, "9": 2})],
+        slots=[slot("2026-01-05", 1, {"7": 1.5, "9": 2})],
         day_counts=[{"date": "2026-01-06", "slot_count": 5}],
     )
     window = get(client)
     assert window["slots"] == [
-        {"date": "2026-01-05", "slot_index": 1, "time": "08:30", "foods": {"7": 1.5, "9": 2.0}}
+        {"date": "2026-01-05", "slot_index": 1, "foods": {"7": 1.5, "9": 2.0}, "entries": []}
     ]
     assert window["day_counts"] == [{"date": "2026-01-06", "slot_count": 5}]
 
@@ -53,7 +57,7 @@ def test_put_only_replaces_its_own_window(client):
 
 
 def test_resaving_the_same_window_does_not_duplicate(client):
-    slots = [slot("2026-01-05", foods={"1": 1}), slot("2026-01-06", 2, "12:00")]
+    slots = [slot("2026-01-05", foods={"1": 1}), slot("2026-01-06", 2, entries=[entry()])]
     days = [{"date": "2026-01-05", "slot_count": 3}]
     put(client, WEEK_A, slots, days)
     put(client, WEEK_A, slots, days)
@@ -89,15 +93,14 @@ def test_get_window_is_start_inclusive_end_exclusive(client):
     assert [s["date"] for s in window["slots"]] == ["2026-01-05"]
 
 
-def test_empty_slots_are_not_stored_but_time_only_slots_are(client):
+def test_empty_slots_are_not_stored(client):
+    """Including ones that carry only a `time`, which older app builds sent
+    before slot times were removed."""
     put(client, WEEK_A, slots=[
         slot("2026-01-05", 0),
-        slot("2026-01-05", 1, time="07:00"),
+        {"date": "2026-01-05", "slot_index": 1, "time": "07:00", "foods": {}},
     ])
-    window = get(client)
-    assert window["slots"] == [
-        {"date": "2026-01-05", "slot_index": 1, "time": "07:00", "foods": {}}
-    ]
+    assert get(client)["slots"] == []
 
 
 def test_rejects_malformed_or_inverted_ranges(client):
@@ -111,3 +114,42 @@ def test_rejected_put_changes_nothing(client):
     put(client, WEEK_A, slots=[slot("2026-01-05", foods={"1": 1})])
     client.put("/calendar", json={"start": "2026-01-12", "end": "2026-01-05", "slots": []})
     assert len(get(client)["slots"]) == 1
+
+
+def test_one_off_entries_round_trip_alongside_foods(client):
+    put(client, WEEK_A, slots=[slot(
+        "2026-01-05", 2, foods={"7": 1},
+        entries=[entry(calories=450, protein=22, fat=0), {"id": "e2", "name": "Coffee"}],
+    )])
+    (stored,) = get(client)["slots"]
+    assert stored["foods"] == {"7": 1.0}
+    assert stored["entries"] == [
+        {"id": "e1", "name": "Airport sandwich", "calories": 450, "fat": 0, "protein": 22,
+         "carbs": None, "fiber": None, "sugar": None},
+        {"id": "e2", "name": "Coffee", "calories": None, "fat": None, "protein": None,
+         "carbs": None, "fiber": None, "sugar": None},
+    ]
+
+
+def test_slot_with_only_a_one_off_entry_is_stored(client):
+    put(client, WEEK_A, slots=[slot("2026-01-05", entries=[entry(calories=450)])])
+    (stored,) = get(client)["slots"]
+    assert stored["foods"] == {}
+    assert [e["name"] for e in stored["entries"]] == ["Airport sandwich"]
+
+
+def test_resaving_without_an_entry_removes_it(client):
+    put(client, WEEK_A, slots=[slot("2026-01-05", foods={"7": 1}, entries=[entry()])])
+    put(client, WEEK_A, slots=[slot("2026-01-05", foods={"7": 1})])
+    (stored,) = get(client)["slots"]
+    assert stored["entries"] == []
+
+
+def test_payload_without_entries_key_still_saves(client):
+    """Older app builds don't send the field at all."""
+    response = client.put("/calendar", json={
+        "start": WEEK_A[0], "end": WEEK_A[1],
+        "slots": [{"date": "2026-01-05", "slot_index": 0, "foods": {"7": 1}}],
+    })
+    assert response.status_code == 204
+    assert get(client)["slots"][0]["entries"] == []

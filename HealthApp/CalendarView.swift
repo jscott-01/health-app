@@ -24,16 +24,16 @@ struct CalendarView: View {
     @State var showingMonthPicker = false
     /// The week-at-a-glance foods sheet (unique names, no quantities).
     @State var showingWeekFoods = false
-    /// Week-foods display: false = items and combos in separate sections
-    /// (combos show their ingredients), true = one flat combined list.
-    @State var weekFoodsCombined = false
+    /// The slot whose sheet is open (tapping any slot outside an edit or
+    /// recording session).
+    @State var viewingSlot: MealSlotKey?
+    /// Combos whose ingredient list is open in the week-foods sheet
+    /// (lowercased names). Collapsed by default.
+    @State var expandedWeekCombos = Set<String>()
     /// True while edit mode was entered automatically for a Food-tab
     /// recording flow rather than by the user, so it can exit automatically
     /// when the recording completes (and cancel the recording if dismissed).
     @State var autoEnteredEditForRecording = false
-    @State var editHour = 12
-    @State var editIsPM = false
-    @State var editMinuteIsHalfPast = false
     /// The slot currently hovered by a drag, highlighted as the drop target.
     @State var dragTargetSlot: MealSlotKey?
 
@@ -170,17 +170,16 @@ struct CalendarView: View {
                 editClipboardControls
                     .transition(.opacity)
             } else {
-                // Week-at-a-glance foods list, beside the month it
-                // summarizes.
+                Spacer()
+                // Week-at-a-glance foods list, on the far right of the
+                // month row.
                 Button {
                     showingWeekFoods = true
                 } label: {
                     Image(systemName: "list.bullet")
                         .font(.system(size: 15, weight: .semibold))
                 }
-                .padding(.leading, 14)
                 .transition(.opacity)
-                Spacer()
             }
         }
         .padding(.horizontal, 16)
@@ -197,10 +196,7 @@ struct CalendarView: View {
                 }
                 mealsGrid
                 if coordinator.isEditingCalendar {
-                    switch coordinator.calendarEditFocus {
-                    case .meals: addFoodBar
-                    case .times: editTimeBar
-                    }
+                    addFoodBar
                 }
             }
             .onGeometryChange(for: CGFloat.self) { proxy in
@@ -212,27 +208,12 @@ struct CalendarView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    // While editing, the ✓ and the focus picker share one
-                    // toolbar item — and so one glass pill — because
-                    // separate items get a system-controlled gap that can't
-                    // be tightened.
                     if coordinator.isEditingCalendar {
-                        HStack(spacing: 12) {
-                            Button {
-                                withAnimation { coordinator.isEditingCalendar.toggle() }
-                            } label: {
-                                // Nudged right so the checkmark doesn't
-                                // crowd the shared pill's leading edge.
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 16, weight: .semibold))
-                                    .padding(.leading, 8)
-                            }
-                            Picker("Edit Focus", selection: $coordinator.calendarEditFocus) {
-                                Text("Meals").tag(CalendarEditFocus.meals)
-                                Text("Times").tag(CalendarEditFocus.times)
-                            }
-                            .pickerStyle(.segmented)
-                            .frame(width: 132)
+                        Button {
+                            withAnimation { coordinator.isEditingCalendar.toggle() }
+                        } label: {
+                            Text("Done")
+                                .fontWeight(.semibold)
                         }
                     } else {
                         Button {
@@ -272,6 +253,11 @@ struct CalendarView: View {
             }
             .sheet(isPresented: $showingWeekFoods) {
                 weekFoodsSheet
+            }
+            .sheet(item: $viewingSlot) { key in
+                MealSlotSheet(slot: key)
+                    .environmentObject(coordinator)
+                    .environmentObject(viewModel)
             }
             // The debounced save loses its last ~1s of edits if the app is
             // killed inside the window; backgrounding is the last reliable
@@ -317,8 +303,12 @@ struct CalendarView: View {
                     }
                 }
                 if editing {
-                    coordinator.calendarEditFocus = .meals
-                    resetEditTimeToNow()
+                    // A recording started from a slot's sheet targets that
+                    // slot; selected here, after the clear above.
+                    if let slot = coordinator.pendingRecordingSlot {
+                        coordinator.pendingRecordingSlot = nil
+                        coordinator.selectedSlots = [slot]
+                    }
                 } else if autoEnteredEditForRecording {
                     // Dismissing an auto-entered recording session ends the
                     // recording too — otherwise the flow would linger with
@@ -341,16 +331,6 @@ struct CalendarView: View {
                 } else if autoEnteredEditForRecording {
                     autoEnteredEditForRecording = false
                     withAnimation { coordinator.isEditingCalendar = false }
-                }
-            }
-            // The clipboard doesn't carry across a focus switch — a meals
-            // copy must never paste as times (or vice versa) — but the
-            // selection does: the same slots are often the target of both a
-            // meal and a time edit.
-            .onChange(of: coordinator.calendarEditFocus) { _, _ in
-                withAnimation {
-                    coordinator.slotClipboard.removeAll()
-                    coordinator.copiedSlots.removeAll()
                 }
             }
         }
@@ -466,7 +446,6 @@ struct MealSlotView: View {
     var isSelected: Bool = false
     var isCopied: Bool = false
     var assignedCount: Int = 0
-    var assignedTime: Date? = nil
     var width: CGFloat = 63
     var height: CGFloat = 59
     /// Larger fonts on iPad-width screens, where the cells themselves grow.
@@ -476,28 +455,10 @@ struct MealSlotView: View {
 
     private var isAssigned: Bool { assignedCount > 0 }
 
-    private static let timeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "h:mm a"
-        return formatter
-    }()
-
     var body: some View {
         RoundedRectangle(cornerRadius: 10)
             .fill(isAssigned ? Color.blue.opacity(0.12) : Color(.secondarySystemBackground))
             .frame(width: width, height: height)
-            .overlay(alignment: .bottom) {
-                Group {
-                    if let assignedTime {
-                        Text(Self.timeFormatter.string(from: assignedTime))
-                            .font(.system(size: isRegularWidth ? 13 : 11, weight: .semibold))
-                            .minimumScaleFactor(0.7)
-                            .lineLimit(1)
-                            .padding(.bottom, 5)
-                    }
-                }
-                .foregroundStyle(isAssigned ? Color.blue.opacity(0.8) : Color.secondary.opacity(0.4))
-            }
             .overlay(
                 // Dashed "copied, awaiting paste" marker; the solid selection
                 // border takes over when the slot is also selected.
@@ -528,7 +489,7 @@ struct MealSlotView: View {
                 }
             }
             .overlay {
-                if assignedCount > 1 {
+                if assignedCount > 0 {
                     Text("\(assignedCount)")
                         .font(.system(size: isRegularWidth ? 12 : 10, weight: .semibold))
                         .foregroundStyle(.white)

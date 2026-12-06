@@ -78,7 +78,7 @@ struct EditHealthView: View {
 /// numeric model can't represent. Converted to/from `Nutrition` at the form
 /// boundary. Adding a nutrition element means adding it here, to `Nutrition`,
 /// and to `NutritionFieldGrid` — the rest of the form follows.
-private struct NutritionDraft: Hashable {
+struct NutritionDraft: Hashable {
     var calories = ""
     var fat = ""
     var protein = ""
@@ -178,7 +178,11 @@ private struct HealthFormDraft {
     var showNutrition = true
     var comboList = DraftList(blank: ComboItemDraft())
     var instructionList = DraftList(blank: "")
-    var linkList = DraftList(blank: ItemLink())
+    /// A combo's source link, edited as one URL field. It stands for the
+    /// first stored link; `links` holds what the record had when the form
+    /// opened so anything the form doesn't show is saved back unchanged.
+    var sourceURL = ""
+    private var links: [ItemLink] = []
     var tags: [String] = []
 
     init() {}
@@ -199,13 +203,27 @@ private struct HealthFormDraft {
         showNutrition = item.showNutrition
         comboList.items = item.comboItems.map(ComboItemDraft.init)
         instructionList.items = item.instructions
-        linkList.items = item.links
+        links = item.links
+        sourceURL = item.links.first?.url ?? ""
         tags = item.tags
     }
 
     var hasTitle: Bool { !title.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var trimmedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// Items have no link field, so their stored links pass through as-is.
+    /// For combos the field replaces the first link: an unchanged URL keeps
+    /// its stored title, a new one is labelled like an imported source, and
+    /// clearing the field removes it. Any further links are kept.
+    private var linksToSave: [ItemLink] {
+        guard category == "Combo" else { return links }
+        let url = sourceURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rest = Array(links.dropFirst())
+        guard !url.isEmpty else { return rest }
+        if let first = links.first, first.url == url { return links }
+        return [ItemLink(title: "Recipe Source", url: url)] + rest
+    }
 
     /// The payload to send. Fields that don't apply to the current category
     /// are blanked rather than sent stale (an Item has no combo items; a
@@ -232,7 +250,7 @@ private struct HealthFormDraft {
             sugar: isItem ? n.sugar : nil,
             comboItems: isCombo ? comboList.items.map(\.comboItem) : [],
             instructions: isCombo ? instructionList.items : [],
-            links: linkList.items,
+            links: linksToSave,
             tags: tags,
             source: source
         )
@@ -249,7 +267,6 @@ private struct HealthItemForm: View {
     @State private var isItemEstimating = false
     @State private var showingGenerate = false
     @State private var showingEdit = false
-    @State private var showingBarcodeScan = false
 
     private var hasComboItems: Bool {
         draft.comboList.items.contains(where: { !$0.name.isEmpty })
@@ -276,18 +293,22 @@ private struct HealthItemForm: View {
                     onEstimate: { Task { await runEstimate() } }
                 )
                 InstructionsSection(list: $draft.instructionList)
+                Section("Source Link") {
+                    TextField("Recipe URL", text: $draft.sourceURL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                }
             }
 
             if draft.category == "Item" {
                 Section {
-                    TextField("Description (optional)", text: $draft.itemDescription, axis: .vertical)
+                    TextField("Description", text: $draft.itemDescription, axis: .vertical)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 }
                 itemNutritionSection
             }
-
-            EditableLinksSection(list: $draft.linkList)
 
             tagsSection
         }
@@ -298,8 +319,8 @@ private struct HealthItemForm: View {
                 }
                 draft.comboList.items = result.comboItems.map(ComboItemDraft.init)
                 draft.instructionList.items = result.instructions
-                for link in result.links where !draft.linkList.items.contains(where: { $0.url == link.url }) {
-                    draft.linkList.items.append(link)
+                if let source = result.links.first {
+                    draft.sourceURL = source.url
                 }
                 if !result.comboItems.isEmpty {
                     draft.showNutrition = true
@@ -310,20 +331,6 @@ private struct HealthItemForm: View {
         .sheet(isPresented: $showingEdit) {
             ComboEditView(comboItems: draft.comboList.items.map(\.comboItem), instructions: draft.instructionList.items) { result in
                 applyComboEdit(result)
-            }
-        }
-        .sheet(isPresented: $showingBarcodeScan) {
-            BarcodeScanView { result in
-                if !result.title.isEmpty {
-                    draft.title = result.title
-                }
-                if !result.nutrition.isEmpty {
-                    draft.macros = NutritionDraft(result.nutrition)
-                    itemNutritionKey = draft.trimmedTitle
-                }
-                if !result.serving.isEmpty && draft.itemDescription.trimmingCharacters(in: .whitespaces).isEmpty {
-                    draft.itemDescription = "Per \(result.serving)"
-                }
             }
         }
         .onAppear {
@@ -346,19 +353,6 @@ private struct HealthItemForm: View {
                     .submitLabel(.done)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                if draft.category == "Item" {
-                    Button {
-                        showingBarcodeScan = true
-                    } label: {
-                        Image(systemName: "barcode.viewfinder")
-                            .font(.title2)
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.blue)
-                    // The glyph is taller than the text line and would
-                    // otherwise inflate this row beyond Combo mode's height.
-                    .frame(height: 20)
-                }
                 if draft.category == "Combo" {
                     Button {
                         if hasComboItems {
@@ -540,57 +534,31 @@ private struct HealthItemForm: View {
 
 // MARK: - Nutrition fields
 
-/// The two-row grid of nutrition text fields. `compact` is the denser
-/// variant used inside combo item rows.
-private struct NutritionFieldGrid: View {
+/// The two-row grid of nutrition text fields, shared by the item form, the
+/// combo item rows and the calendar's one-off meal form.
+struct NutritionFieldGrid: View {
     @Binding var values: NutritionDraft
-    var compact = false
-
-    /// Pinned so empty vs. filled fields can't change the row height (the
-    /// intrinsic height differs slightly between the two states), but scaled
-    /// with the field font so Dynamic Type still grows it.
-    @ScaledMetric(relativeTo: .subheadline) private var compactFieldHeight: CGFloat = 20
 
     private typealias Field = (label: String, keyPath: WritableKeyPath<NutritionDraft, String>)
 
     var body: some View {
-        VStack(alignment: compact ? .leading : .center, spacing: compact ? 6 : 10) {
+        VStack(spacing: 10) {
             row([("Cal", \.calories), ("Fat (g)", \.fat), ("Pro (g)", \.protein)])
             row([("Carb (g)", \.carbs), ("Fiber (g)", \.fiber), ("Sugar (g)", \.sugar)])
         }
     }
 
     private func row(_ fields: [Field]) -> some View {
-        HStack(spacing: compact ? 6 : 4) {
+        HStack(spacing: 4) {
             ForEach(fields.indices, id: \.self) { index in
                 if index > 0 {
-                    if compact {
-                        Text("|").font(.caption2).foregroundStyle(.secondary)
-                    } else {
-                        Text("|").foregroundStyle(.secondary)
-                    }
+                    Text("|").foregroundStyle(.secondary)
                 }
-                cell(fields[index])
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func cell(_ field: Field) -> some View {
-        let text = $values[dynamicMember: field.keyPath]
-        if compact {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(field.label).font(.caption2).foregroundStyle(.secondary).fixedSize()
-                TextField("", text: text)
-                    .font(.subheadline)
-                    .frame(height: compactFieldHeight)
-                    .keyboardType(.decimalPad)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } else {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(field.label).font(.caption).foregroundStyle(.secondary)
-                TextField("", text: text).keyboardType(.decimalPad)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(fields[index].label).font(.caption).foregroundStyle(.secondary)
+                    TextField("", text: $values[dynamicMember: fields[index].keyPath])
+                        .keyboardType(.decimalPad)
+                }
             }
         }
     }
@@ -612,63 +580,82 @@ private struct ComboItemsSection: View {
     }
 
     var body: some View {
-        Section {
-            ForEach(list.items.indices, id: \.self) { index in
-                if list.editingIndex == index {
-                    editingRow(at: index)
-                } else {
-                    displayRow(at: index)
-                }
-            }
-            .onMove { list.items.move(fromOffsets: $0, toOffset: $1) }
-        } header: {
-            HStack {
-                Text("Combo Items")
-                Spacer()
-                if showNutrition && hasItems {
-                    Button(action: onEstimate) {
-                        if isEstimating {
-                            ProgressView().scaleEffect(0.7)
-                        } else {
-                            Text("Estimate")
-                                .font(.caption)
-                                .textCase(nil)
-                        }
+        // With no items yet, the title sits directly on the add row's
+        // section so the gap matches every other titled section; an empty
+        // list section would add a second section's worth of space. The add
+        // row's section stays in place either way, so it keeps focus when
+        // the first item is added.
+        if !list.items.isEmpty {
+            Section {
+                ForEach(list.items.indices, id: \.self) { index in
+                    if list.editingIndex == index {
+                        editingRow(at: index)
+                    } else {
+                        displayRow(at: index)
                     }
-                    .disabled(isEstimating)
                 }
-                HStack(spacing: 6) {
-                    Text("Nutrition")
-                        .font(.caption)
-                        .textCase(nil)
-                    Toggle("", isOn: $showNutrition)
-                        .labelsHidden()
-                        .scaleEffect(0.75)
-                }
+                .onMove { list.items.move(fromOffsets: $0, toOffset: $1) }
+            } header: {
+                header
             }
+            .environment(\.editMode, .constant(.active))
         }
-        .environment(\.editMode, .constant(.active))
 
         Section {
-            VStack(spacing: 6) {
-                HStack {
-                    TextField("Add item…", text: $list.newItem.name)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .onSubmit { addItem() }
-                    Text("|").foregroundStyle(.secondary)
-                    TextField("Qty", text: $list.newItem.quantity)
-                        .frame(width: 65)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .multilineTextAlignment(.leading)
-                    Button("Add", action: addItem)
-                        .disabled(list.newItem.name.trimmingCharacters(in: .whitespaces).isEmpty)
+            addRow
+        } header: {
+            if list.items.isEmpty {
+                header
+            }
+        }
+    }
+
+    private var header: some View {
+        HStack {
+            Text("Combo Items")
+            Spacer()
+            if showNutrition && hasItems {
+                Button(action: onEstimate) {
+                    if isEstimating {
+                        ProgressView().scaleEffect(0.7)
+                    } else {
+                        Text("Estimate")
+                            .font(.caption)
+                            .textCase(nil)
+                    }
                 }
-                if showNutrition {
-                    NutritionFieldGrid(values: $list.newItem.macros, compact: true)
-                        .padding(.top, 4)
-                }
+                .disabled(isEstimating)
+            }
+            HStack(spacing: 6) {
+                Text("Nutrition")
+                    .font(.caption)
+                    .textCase(nil)
+                Toggle("", isOn: $showNutrition)
+                    .labelsHidden()
+                    .scaleEffect(0.75)
+            }
+        }
+    }
+
+    private var addRow: some View {
+        VStack(spacing: 6) {
+            HStack {
+                TextField("Add item…", text: $list.newItem.name)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .onSubmit { addItem() }
+                Text("|").foregroundStyle(.secondary)
+                TextField("Qty", text: $list.newItem.quantity)
+                    .frame(width: 65)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .multilineTextAlignment(.leading)
+                Button("Add", action: addItem)
+                    .disabled(list.newItem.name.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            if showNutrition {
+                NutritionFieldGrid(values: $list.newItem.macros)
+                    .padding(.top, 4)
             }
         }
     }
@@ -694,7 +681,7 @@ private struct ComboItemsSection: View {
                 .buttonStyle(.plain)
             }
             if showNutrition {
-                NutritionFieldGrid(values: $list.draftItem.macros, compact: true)
+                NutritionFieldGrid(values: $list.draftItem.macros)
                     // Overlaid rather than a layout sibling so the
                     // columns keep the same widths whether or not
                     // Clear is showing.
@@ -782,6 +769,29 @@ private struct InstructionsSection: View {
     @FocusState private var focusedIndex: Int?
 
     var body: some View {
+        // Same arrangement as the combo items: the title moves onto the add
+        // row's section while the list is empty.
+        if !list.items.isEmpty {
+            listSection
+        }
+
+        Section {
+            HStack {
+                TextField("Add instruction…", text: $list.newItem)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .onSubmit { addItem() }
+                Button("Add", action: addItem)
+                    .disabled(list.newItem.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        } header: {
+            if list.items.isEmpty {
+                Text("Instructions")
+            }
+        }
+    }
+
+    private var listSection: some View {
         Section("Instructions") {
             ForEach(list.items.indices, id: \.self) { index in
                 if list.editingIndex == index {
@@ -824,17 +834,6 @@ private struct InstructionsSection: View {
             .onMove { list.items.move(fromOffsets: $0, toOffset: $1) }
         }
         .environment(\.editMode, .constant(.active))
-
-        Section {
-            HStack {
-                TextField("Add instruction…", text: $list.newItem)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .onSubmit { addItem() }
-                Button("Add", action: addItem)
-                    .disabled(list.newItem.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-        }
     }
 
     private func addItem() {
@@ -847,99 +846,6 @@ private struct InstructionsSection: View {
     private func commitEdit(at index: Int) {
         let t = list.draftItem.trimmingCharacters(in: .whitespacesAndNewlines)
         if !t.isEmpty { list.items[index] = t }
-        list.editingIndex = nil
-    }
-}
-
-// MARK: - Links
-
-private struct EditableLinksSection: View {
-    @Binding var list: DraftList<ItemLink>
-    @FocusState private var focusedIndex: Int?
-
-    var body: some View {
-        Section("Links") {
-            ForEach(list.items.indices, id: \.self) { index in
-                if list.editingIndex == index {
-                    VStack(spacing: 8) {
-                        TextField("URL", text: $list.draftItem.url)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .keyboardType(.URL)
-                            .focused($focusedIndex, equals: index)
-                            .onSubmit { commitEdit(at: index) }
-                        TextField("Title (optional)", text: $list.draftItem.title)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        HStack {
-                            Spacer()
-                            Button { commitEdit(at: index) } label: {
-                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.blue)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                } else {
-                    HStack {
-                        Image(systemName: "link")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Text(list.items[index].title.isEmpty ? list.items[index].url : list.items[index].title)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Spacer()
-                        Button {
-                            list.draftItem = list.items[index]
-                            list.editingIndex = index
-                            focusedIndex = index
-                        } label: {
-                            Image(systemName: "pencil")
-                                .font(.system(size: 17))
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                        Button(role: .destructive) {
-                            list.items.remove(at: index)
-                        } label: {
-                            Label("Delete", systemImage: "trash")
-                        }
-                    }
-                }
-            }
-            .onMove { list.items.move(fromOffsets: $0, toOffset: $1) }
-        }
-        .environment(\.editMode, .constant(.active))
-
-        Section {
-            HStack {
-                TextField("URL", text: $list.newItem.url)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                Text("|").foregroundStyle(.secondary)
-                TextField("Title (optional)", text: $list.newItem.title)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                Button("Add", action: addItem)
-                    .disabled(list.newItem.url.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-        }
-    }
-
-    private func addItem() {
-        let url = list.newItem.url.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !url.isEmpty else { return }
-        list.items.append(ItemLink(title: list.newItem.title.trimmingCharacters(in: .whitespacesAndNewlines), url: url))
-        list.newItem = ItemLink()
-    }
-
-    private func commitEdit(at index: Int) {
-        let url = list.draftItem.url.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !url.isEmpty {
-            list.items[index] = ItemLink(title: list.draftItem.title.trimmingCharacters(in: .whitespacesAndNewlines), url: url)
-        }
         list.editingIndex = nil
     }
 }

@@ -1,25 +1,12 @@
+import PhotosUI
 import SwiftUI
+import UIKit
 
 // The meals grid and its edit-mode logic: slot cells, drag-and-drop,
 // selection, clipboard, day totals, and the edit bars. Shared layout
 // metrics and the mixed-tab chrome (weekNavigationBar, toolbar, body)
 // stay in CalendarView.swift.
 extension CalendarView {
-    var editTime: Date {
-        let calendar = Calendar.current
-        var components = calendar.dateComponents([.year, .month, .day], from: Date())
-        components.hour = (editHour % 12) + (editIsPM ? 12 : 0)
-        components.minute = editMinuteIsHalfPast ? 30 : 0
-        return calendar.date(from: components) ?? Date()
-    }
-
-    func resetEditTimeToNow() {
-        let hour24 = Calendar.current.component(.hour, from: Date())
-        editIsPM = hour24 >= 12
-        let hour12 = hour24 % 12
-        editHour = hour12 == 0 ? 12 : hour12
-    }
-
     func slotCount(for date: Date) -> Int {
         coordinator.slotCounts[Calendar.current.startOfDay(for: date)] ?? 4
     }
@@ -49,19 +36,23 @@ extension CalendarView {
         coordinator.toggleSlot(MealSlotKey(date: Calendar.current.startOfDay(for: date), index: index))
     }
 
-    /// Swaps the two slots' assigned foods (a swap so a mis-drop never
-    /// destroys the target's contents). Slot times deliberately stay put —
+    /// Swaps the two slots' meal content — assigned foods and one-off
+    /// entries — (a swap so a mis-drop never destroys the target's contents).
     /// "Meal 2 at 12:30" is a property of the position, not of the food.
     @discardableResult
     func moveSlotFoods(from source: MealSlotKey, to target: MealSlotKey) -> Bool {
         guard source != target,
-              coordinator.assignments[source] != nil || coordinator.assignments[target] != nil
+              coordinator.assignments[source] != nil || coordinator.assignments[target] != nil ||
+              coordinator.slotEntries[source] != nil || coordinator.slotEntries[target] != nil
         else { return false }
         coordinator.snapshotCalendarState()
         withAnimation {
             let sourceFoods = coordinator.assignments[source]
             coordinator.assignments[source] = coordinator.assignments[target]
             coordinator.assignments[target] = sourceFoods
+            let sourceEntries = coordinator.slotEntries[source]
+            coordinator.slotEntries[source] = coordinator.slotEntries[target]
+            coordinator.slotEntries[target] = sourceEntries
         }
         return true
     }
@@ -90,15 +81,19 @@ extension CalendarView {
             isSelected: isSlotSelected(for: date, index: slotIndex),
             isCopied: isSlotCopied(for: date, index: slotIndex),
             assignedCount: assignedCount(for: date, index: slotIndex),
-            assignedTime: assignedTime(for: date, index: slotIndex),
             width: slotWidth,
             height: slotHeight,
             isRegularWidth: isRegularWidth,
             isDropTargeted: dragTargetSlot == key
         )
         .onTapGesture {
-            guard isSelectionEnabled else { return }
-            toggleSlotSelection(for: date, index: slotIndex)
+            if isSelectionEnabled {
+                toggleSlotSelection(for: date, index: slotIndex)
+            } else {
+                // The read-only grid shows only a count, so a tap
+                // opens the slot: what it holds, and a way to add to it.
+                viewingSlot = key
+            }
         }
 
         if coordinator.isEditingCalendar {
@@ -149,7 +144,7 @@ extension CalendarView {
     // MARK: Copy / paste (edit mode only)
 
     /// Applies the clipboard to the current selection, then deselects (the
-    /// same settle-after-acting behavior as time assignment and Clear).
+    /// same settle-after-acting behavior as Clear).
     /// A single copied cell fills every selected slot; a multi-cell pattern is
     /// anchored at the selection's top-left cell, keeping its relative layout.
     /// Pattern cells that would land outside the visible week or beyond a
@@ -177,23 +172,17 @@ extension CalendarView {
         coordinator.copiedSlots.removeAll()
     }
 
-    /// Paste replaces the target slot's focused payload outright: an empty
-    /// copied cell clears it. The unfocused payload is untouched.
+    /// Paste replaces the target slot's contents outright: an empty copied
+    /// cell clears it.
     func apply(_ cell: SlotClipboardCell, to key: MealSlotKey) {
-        switch coordinator.calendarEditFocus {
-        case .meals:
-            if cell.foods.isEmpty {
-                coordinator.assignments.removeValue(forKey: key)
-            } else {
-                coordinator.assignments[key] = cell.foods
-            }
-        case .times:
-            if let time = cell.time {
-                coordinator.slotTimes[key] = time
-            } else {
-                coordinator.slotTimes.removeValue(forKey: key)
-            }
+        coordinator.assignments[key] = cell.foods.isEmpty ? nil : cell.foods
+        // Pasted one-off entries get fresh ids so each copy is its own entry.
+        let entries = cell.entries.map { entry -> MealEntry in
+            var copy = entry
+            copy.id = UUID().uuidString
+            return copy
         }
+        coordinator.slotEntries[key] = entries.isEmpty ? nil : entries
     }
 
     func isSlotSelected(for date: Date, index: Int) -> Bool {
@@ -204,27 +193,17 @@ extension CalendarView {
         coordinator.copiedSlots.contains(MealSlotKey(date: Calendar.current.startOfDay(for: date), index: index))
     }
 
+    /// Foods from the list plus one-off entries.
     func assignedCount(for date: Date, index: Int) -> Int {
-        coordinator.assignments[MealSlotKey(date: Calendar.current.startOfDay(for: date), index: index)]?.count ?? 0
+        let key = MealSlotKey(date: Calendar.current.startOfDay(for: date), index: index)
+        return (coordinator.assignments[key]?.count ?? 0) + (coordinator.slotEntries[key]?.count ?? 0)
     }
 
-    func assignedTime(for date: Date, index: Int) -> Date? {
-        coordinator.slotTimes[MealSlotKey(date: Calendar.current.startOfDay(for: date), index: index)]
-    }
-
-    /// True once at least one selected slot actually has the focused payload
-    /// (assigned food in Meals mode, a time in Times mode). Copy and Clear
-    /// only enable when the selection holds something to act on.
-    var selectionHasFocusedContent: Bool {
-        switch coordinator.calendarEditFocus {
-        case .meals:
-            coordinator.selectedSlots.contains {
-                !(coordinator.assignments[$0]?.isEmpty ?? true)
-            }
-        case .times:
-            coordinator.selectedSlots.contains {
-                coordinator.slotTimes[$0] != nil
-            }
+    /// True once at least one selected slot actually holds something. Copy
+    /// and Clear only enable when the selection has something to act on.
+    var selectionHasContent: Bool {
+        coordinator.selectedSlots.contains {
+            !(coordinator.assignments[$0]?.isEmpty ?? true) || !(coordinator.slotEntries[$0]?.isEmpty ?? true)
         }
     }
 
@@ -232,43 +211,11 @@ extension CalendarView {
         Dictionary(uniqueKeysWithValues: viewModel.healths.map { ($0.id, $0) })
     }
 
-    /// Unique food names assigned anywhere in the visible week — items by
-    /// title, combos by their ingredient names (the shopping-relevant
-    /// parts). Case-insensitive dedup, first spelling wins; alphabetical
-    /// so variant spellings land adjacent. Deliberately no quantities:
-    /// this is a week summary, not a grocery list (see roadmap note).
-    var weekFoodNames: [String] {
-        let calendar = Calendar.current
-        let byID = healthsByID
-        var namesByKey: [String: String] = [:]
-        func add(_ raw: String) {
-            let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !name.isEmpty, namesByKey[name.lowercased()] == nil else { return }
-            namesByKey[name.lowercased()] = name
-        }
-        for date in weekDates {
-            let day = calendar.startOfDay(for: date)
-            for index in 0..<slotCount(for: date) {
-                guard let foods = coordinator.assignments[MealSlotKey(date: day, index: index)] else { continue }
-                for id in foods.keys {
-                    guard let item = byID[id] else { continue }
-                    if item.comboItems.isEmpty {
-                        add(item.title)
-                    } else {
-                        for ingredient in item.comboItems {
-                            add(ingredient.name)
-                        }
-                    }
-                }
-            }
-        }
-        return namesByKey.values.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
-    }
-
-    /// The grouped counterpart of `weekFoodNames`: standalone items on one
-    /// side, combos (with their ingredient lists intact) on the other, so
-    /// it's clear which ingredients belong to which combo. Same dedup
-    /// rules — case-insensitive, first spelling wins, alphabetical.
+    /// Unique foods assigned anywhere in the visible week: standalone items
+    /// (and one-off entries) on one side, combos with their ingredient
+    /// lists on the other. Case-insensitive dedup, first spelling wins,
+    /// alphabetical. Deliberately no quantities: this is a week summary,
+    /// not a grocery list.
     var weekFoodsBreakdown: (items: [String], combos: [(name: String, ingredients: [String])]) {
         let calendar = Calendar.current
         let byID = healthsByID
@@ -277,7 +224,15 @@ extension CalendarView {
         for date in weekDates {
             let day = calendar.startOfDay(for: date)
             for index in 0..<slotCount(for: date) {
-                guard let foods = coordinator.assignments[MealSlotKey(date: day, index: index)] else { continue }
+                let key = MealSlotKey(date: day, index: index)
+                // One-off entries list alongside the standalone items.
+                for entry in coordinator.slotEntries[key] ?? [] {
+                    let name = entry.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !name.isEmpty, itemsByKey[name.lowercased()] == nil {
+                        itemsByKey[name.lowercased()] = name
+                    }
+                }
+                guard let foods = coordinator.assignments[key] else { continue }
                 for id in foods.keys {
                     guard let item = byID[id] else { continue }
                     let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -303,82 +258,41 @@ extension CalendarView {
         )
     }
 
-    /// Share text matching whichever display is active: the combined flat
-    /// list one name per line, or the sectioned breakdown with combo
-    /// ingredients indented under their combo.
-    var weekFoodsShareText: String {
-        if weekFoodsCombined {
-            return weekFoodNames.joined(separator: "\n")
-        }
-        let breakdown = weekFoodsBreakdown
-        var lines: [String] = []
-        if !breakdown.items.isEmpty {
-            lines.append("Items:")
-            lines.append(contentsOf: breakdown.items)
-        }
-        if !breakdown.combos.isEmpty {
-            if !lines.isEmpty { lines.append("") }
-            lines.append("Combos:")
-            for combo in breakdown.combos {
-                lines.append(combo.name)
-                lines.append(contentsOf: combo.ingredients.map { "  - \($0)" })
-            }
-        }
-        return lines.joined(separator: "\n")
-    }
-
     /// The week-at-a-glance sheet: everything the visible week's meals
-    /// need. Defaults to items and combos in separate sections (combos
-    /// showing their ingredients), with a segmented toggle to the flat
-    /// combined list. Share exports plain text for pasting into whatever
-    /// list app the user already uses — the deliberate alternative to
-    /// building a grocery list.
+    /// need, as items and combos in separate sections. A combo's
+    /// ingredients sit behind a disclosure arrow, closed by default.
     var weekFoodsSheet: some View {
-        NavigationStack {
+        let breakdown = weekFoodsBreakdown
+        let isEmpty = breakdown.items.isEmpty && breakdown.combos.isEmpty
+        return NavigationStack {
             Group {
-                if weekFoodNames.isEmpty {
+                if isEmpty {
                     Text("No meals assigned this week.")
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    VStack(spacing: 0) {
-                        Picker("Display", selection: $weekFoodsCombined) {
-                            Text("Items & Combos").tag(false)
-                            Text("Combined").tag(true)
-                        }
-                        .pickerStyle(.segmented)
-                        .padding(.horizontal)
-                        .padding(.top, 8)
-                        // Breathing room before the list's grouped-gray
-                        // background starts.
-                        .padding(.bottom, 10)
-                        if weekFoodsCombined {
-                            List(weekFoodNames, id: \.self) { name in
-                                Text(name)
-                            }
-                        } else {
-                            let breakdown = weekFoodsBreakdown
-                            List {
-                                if !breakdown.items.isEmpty {
-                                    Section("Items") {
-                                        ForEach(breakdown.items, id: \.self) { name in
-                                            Text(name)
-                                        }
-                                    }
+                    List {
+                        if !breakdown.items.isEmpty {
+                            Section("Items") {
+                                ForEach(breakdown.items, id: \.self) { name in
+                                    Text(name)
                                 }
-                                if !breakdown.combos.isEmpty {
-                                    Section("Combos") {
-                                        ForEach(breakdown.combos, id: \.name) { combo in
-                                            VStack(alignment: .leading, spacing: 3) {
-                                                Text(combo.name)
-                                                ForEach(Array(combo.ingredients.enumerated()), id: \.offset) { _, ingredient in
-                                                    Text(ingredient)
-                                                        .font(.subheadline)
-                                                        .foregroundStyle(.secondary)
-                                                        .padding(.leading, 12)
-                                                }
+                            }
+                        }
+                        if !breakdown.combos.isEmpty {
+                            Section("Combos") {
+                                ForEach(breakdown.combos, id: \.name) { combo in
+                                    if combo.ingredients.isEmpty {
+                                        Text(combo.name)
+                                    } else {
+                                        DisclosureGroup(isExpanded: weekComboExpansion(combo.name)) {
+                                            ForEach(Array(combo.ingredients.enumerated()), id: \.offset) { _, ingredient in
+                                                Text(ingredient)
+                                                    .font(.subheadline)
+                                                    .foregroundStyle(.secondary)
                                             }
-                                            .padding(.vertical, 2)
+                                        } label: {
+                                            Text(combo.name)
                                         }
                                     }
                                 }
@@ -390,11 +304,6 @@ extension CalendarView {
             .navigationTitle("This Week's Foods")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if !weekFoodNames.isEmpty {
-                    ToolbarItem(placement: .topBarLeading) {
-                        ShareLink(item: weekFoodsShareText)
-                    }
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") {
                         showingWeekFoods = false
@@ -405,19 +314,37 @@ extension CalendarView {
         .presentationDetents([.large])
     }
 
+    func weekComboExpansion(_ name: String) -> Binding<Bool> {
+        let key = name.lowercased()
+        return Binding(
+            get: { expandedWeekCombos.contains(key) },
+            set: { open in
+                if open { expandedWeekCombos.insert(key) } else { expandedWeekCombos.remove(key) }
+            }
+        )
+    }
+
     /// Sums the nutrition of every food assigned to any meal slot on the given day,
     /// scaling each by its recorded quantity and applying the same net-carbs
     /// preference used throughout the rest of the app.
     func dayTotals(for date: Date) -> (calories: Int, fat: Int, protein: Int, carbs: Int) {
         let key = Calendar.current.startOfDay(for: date)
         var quantities: [Int: Double] = [:]
+        var calories = 0.0, fat = 0.0, protein = 0.0, carbs = 0.0, fiber = 0.0
         for index in 0..<slotCount(for: date) {
-            for (id, quantity) in coordinator.assignments[MealSlotKey(date: key, index: index)] ?? [:] {
+            let slot = MealSlotKey(date: key, index: index)
+            for (id, quantity) in coordinator.assignments[slot] ?? [:] {
                 quantities[id, default: 0] += quantity
+            }
+            for entry in coordinator.slotEntries[slot] ?? [] {
+                calories += entry.calories ?? 0
+                fat += entry.fat ?? 0
+                protein += entry.protein ?? 0
+                carbs += entry.carbs ?? 0
+                fiber += entry.fiber ?? 0
             }
         }
         let byID = healthsByID
-        var calories = 0.0, fat = 0.0, protein = 0.0, carbs = 0.0, fiber = 0.0
         for (id, quantity) in quantities {
             guard let totals = byID[id]?.nutritionTotals else { continue }
             calories += totals.calories * quantity
@@ -435,7 +362,7 @@ extension CalendarView {
         HStack(spacing: 16) {
             Button {
                 withAnimation {
-                    coordinator.copySelectedSlots(focus: coordinator.calendarEditFocus)
+                    coordinator.copySelectedSlots()
                 }
             } label: {
                 Image(systemName: "doc.on.doc")
@@ -443,8 +370,8 @@ extension CalendarView {
             }
             // Explicit dimming: the group's fixed blue foregroundStyle masks
             // the automatic disabled state.
-            .foregroundStyle(selectionHasFocusedContent ? Color.blue : Color.blue.opacity(0.35))
-            .disabled(!selectionHasFocusedContent)
+            .foregroundStyle(selectionHasContent ? Color.blue : Color.blue.opacity(0.35))
+            .disabled(!selectionHasContent)
             Button {
                 withAnimation {
                     pasteClipboard()
@@ -461,11 +388,11 @@ extension CalendarView {
             .disabled(coordinator.slotClipboard.isEmpty || coordinator.selectedSlots.isEmpty)
             Button("Clear") {
                 withAnimation {
-                    coordinator.clearSelectedSlots(focus: coordinator.calendarEditFocus)
+                    coordinator.clearSelectedSlots()
                 }
             }
-            .foregroundStyle(selectionHasFocusedContent ? Color.red : Color.red.opacity(0.35))
-            .disabled(!selectionHasFocusedContent)
+            .foregroundStyle(selectionHasContent ? Color.red : Color.red.opacity(0.35))
+            .disabled(!selectionHasContent)
         }
         .foregroundStyle(.blue)
     }
@@ -558,62 +485,12 @@ extension CalendarView {
         .frame(height: headerRowHeight, alignment: .leading)
     }
 
-    var editTimeBar: some View {
-        // Tighter spacing than the default 12: the capsule button's internal
-        // padding widens the row, and the bar must stay narrower than the
-        // screen or it shifts the whole calendar.
-        HStack(spacing: 8) {
-            Picker("Hour", selection: $editHour) {
-                ForEach(1...12, id: \.self) { hour in
-                    Text("\(hour)").tag(hour)
-                }
-            }
-            .pickerStyle(.menu)
-            .labelsHidden()
-
-            Picker("Minute", selection: $editMinuteIsHalfPast) {
-                Text(":00").tag(false)
-                Text(":30").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .frame(width: 88)
-
-            Picker("AM/PM", selection: $editIsPM) {
-                Text("AM").tag(false)
-                Text("PM").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .frame(width: 82)
-
-            // minLength 0 so the fixed-size controls can't push the bar —
-            // and with it the whole calendar VStack — wider than the screen.
-            Spacer(minLength: 0)
-            Button("Add Time") {
-                guard !coordinator.selectedSlots.isEmpty else { return }
-                withAnimation {
-                    coordinator.assignTime(editTime, to: coordinator.selectedSlots)
-                }
-            }
-            .fontWeight(.semibold)
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
-            // Same pattern as addFoodBar: guarded action instead of
-            // .disabled, because the prominent style paints disabled
-            // buttons grey and ignores the dimmed-blue tint.
-            .tint(coordinator.selectedSlots.isEmpty ? Color.blue.opacity(0.35) : Color.blue)
-            .fixedSize()
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(.bar)
-    }
-
     /// Toggles the edit session. Entry/exit side effects live in the
     /// `onChange(of: coordinator.isEditingCalendar)` handler rather than
     /// here, so they run no matter who flips the session — this button, the
     /// Food tab's Cancel, or the recording auto-enter/exit.
-    /// Meals-mode counterpart of `editTimeBar`: assigns the food selection
-    /// (routing to the Food tab first if none is picked yet).
+    /// Assigns the food selection to the selected slots (routing to the Food
+    /// tab first if none is picked yet).
     var addFoodBar: some View {
         Button("Add Food") {
             guard !coordinator.selectedSlots.isEmpty else { return }
@@ -716,5 +593,455 @@ extension CalendarView {
                 }
             }
         }
+    }
+}
+
+/// Lets a slot key drive `.sheet(item:)` for the slot sheet.
+extension MealSlotKey: Identifiable {
+    var id: MealSlotKey { self }
+}
+
+/// One meal slot, opened by tapping it in the read-only grid: see what it
+/// holds, edit or remove it, and add more — from the food list, or as a
+/// one-off meal described in text or shown in a photo. Edits go straight to
+/// the coordinator, whose didSet hooks save them.
+struct MealSlotSheet: View {
+    let slot: MealSlotKey
+
+    @EnvironmentObject private var coordinator: MealPlanningCoordinator
+    @EnvironmentObject private var viewModel: HealthViewModel
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("netCarbsEnabled") private var netCarbsEnabled = true
+    @State private var describeText = ""
+    @State private var selectedPhoto: PhotosPickerItem?
+    @State private var showingCamera = false
+    @State private var showingPhotoLibrary = false
+    /// A picked or taken photo waiting to be sent, alone or with a note.
+    @State private var attachedPhoto: Data?
+    @State private var isEstimating = false
+    @State private var addError: String?
+
+    private var canSend: Bool { attachedPhoto != nil || !trimmedDescription.isEmpty }
+
+    private var trimmedDescription: String { describeText.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var foods: [(health: HealthItem, quantity: Double)] {
+        let byID = Dictionary(viewModel.healths.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return (coordinator.assignments[slot] ?? [:])
+            .compactMap { id, quantity in byID[id].map { (health: $0, quantity: quantity) } }
+            .sorted { $0.health.title.localizedCaseInsensitiveCompare($1.health.title) == .orderedAscending }
+    }
+
+    private var entries: [MealEntry] { coordinator.slotEntries[slot] ?? [] }
+
+    private var nutrition: Nutrition {
+        var calories = 0.0, fat = 0.0, protein = 0.0, carbs = 0.0, fiber = 0.0, sugar = 0.0
+        for food in foods {
+            let totals = food.health.nutritionTotals
+            calories += totals.calories * food.quantity
+            fat += totals.fat * food.quantity
+            protein += totals.protein * food.quantity
+            carbs += totals.carbs * food.quantity
+            fiber += totals.fiber * food.quantity
+            sugar += totals.sugar * food.quantity
+        }
+        for entry in entries {
+            calories += entry.calories ?? 0
+            fat += entry.fat ?? 0
+            protein += entry.protein ?? 0
+            carbs += entry.carbs ?? 0
+            fiber += entry.fiber ?? 0
+            sugar += entry.sugar ?? 0
+        }
+        return Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs, fiber: fiber, sugar: sugar)
+    }
+
+    private var title: String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "EEE, MMM d"
+        return "\(formatter.string(from: slot.date)) · Meal \(slot.index + 1)"
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                // The meal's totals lead, above what it's made of.
+                if !foods.isEmpty || !entries.isEmpty {
+                    Section("Nutrition") {
+                        NutritionDisplayGrid(nutrition: nutrition, netCarbsEnabled: netCarbsEnabled, filled: false)
+                    }
+                }
+
+                Section {
+                    if foods.isEmpty && entries.isEmpty {
+                        Text("Nothing planned yet.")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(foods, id: \.health.id) { food in
+                        MealSlotFoodRow(title: food.health.title, quantity: food.quantity) { quantity in
+                            updateFoods { $0[food.health.id] = quantity }
+                        } onBeginEditing: {
+                            coordinator.snapshotCalendarState()
+                        }
+                    }
+                    .onDelete { offsets in
+                        let ids = offsets.map { foods[$0].health.id }
+                        coordinator.snapshotCalendarState()
+                        updateFoods { assigned in ids.forEach { assigned[$0] = nil } }
+                    }
+                    ForEach(entries) { entry in
+                        NavigationLink {
+                            MealEntryForm(existing: entry) { saveEntry($0) }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(entry.name)
+                                if let summary = entry.nutrition.summary(netCarbsEnabled: netCarbsEnabled) {
+                                    Text(summary)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
+                        }
+                    }
+                    .onDelete { offsets in
+                        let ids = Set(offsets.map { entries[$0].id })
+                        coordinator.snapshotCalendarState()
+                        updateEntries { $0.removeAll { ids.contains($0.id) } }
+                    }
+                }
+
+                Section {
+                    // Hands over to the Food tab's own selection view (search,
+                    // filters, per-food quantities) with this slot as the target.
+                    Button {
+                        dismiss()
+                        coordinator.beginRecording(for: slot)
+                    } label: {
+                        Label("From Food List", systemImage: "fork.knife")
+                            .foregroundStyle(.primary)
+                    }
+                } header: {
+                    Text("Add")
+                }
+                .listSectionSpacing(.compact)
+                .disabled(isEstimating)
+
+                // The three ways to add each get their own pill. The photo
+                // pill holds two buttons; borderless style keeps each half
+                // its own tap target instead of the row firing both. A photo
+                // attaches to the describe pill below rather than sending,
+                // so a note can go with it whichever is entered first.
+                Section {
+                    HStack(spacing: 0) {
+                        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                            Button {
+                                showingCamera = true
+                            } label: {
+                                Label("Take Photo", systemImage: "camera")
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
+                            }
+                            Divider()
+                                .padding(.trailing, 14)
+                        }
+                        Button {
+                            showingPhotoLibrary = true
+                        } label: {
+                            Label("Choose Photo", systemImage: "photo")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                }
+                .listSectionSpacing(.compact)
+                .disabled(isEstimating)
+
+                Section {
+                    if let attachedPhoto {
+                        HStack(spacing: 10) {
+                            if let image = UIImage(data: attachedPhoto) {
+                                Image(uiImage: image)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 36, height: 36)
+                                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            }
+                            Text("Photo attached")
+                            Spacer()
+                            Button {
+                                self.attachedPhoto = nil
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.title3)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Remove photo")
+                        }
+                    }
+                    HStack {
+                        Label {
+                            TextField(attachedPhoto == nil ? "Describe a food" : "Description (optional)", text: $describeText)
+                                .autocorrectionDisabled()
+                                .submitLabel(.send)
+                                .onSubmit { send() }
+                        } icon: {
+                            Image(systemName: "text.cursor")
+                        }
+                        if isEstimating {
+                            ProgressView()
+                        } else if canSend {
+                            Button {
+                                send()
+                            } label: {
+                                Image(systemName: "arrow.up.circle.fill")
+                                    .font(.title3)
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Estimate and add")
+                        }
+                    }
+                } footer: {
+                    if let addError {
+                        Text(addError)
+                            .foregroundStyle(.red)
+                    } else {
+                        Text(attachedPhoto == nil
+                            ? "A photo, a description, or both are named and their nutrition estimated by AI. Tap the result afterwards to adjust it."
+                            : "Tap the arrow to estimate from the photo. A description is optional, e.g. \u{201C}half the plate\u{201D}.")
+                    }
+                }
+                .listSectionSpacing(.compact)
+                .disabled(isEstimating)
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                // Shows the red remove buttons on each food; swipe-to-remove
+                // alone gives no visible hint that foods can be taken out.
+                ToolbarItem(placement: .topBarLeading) {
+                    if !foods.isEmpty || !entries.isEmpty {
+                        EditButton()
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .photosPicker(isPresented: $showingPhotoLibrary, selection: $selectedPhoto, matching: .images)
+        .fullScreenCover(isPresented: $showingCamera) {
+            CameraCaptureView { data in
+                attach(compressedJPEG(from: data))
+            }
+        }
+        .onChange(of: selectedPhoto) { _, item in
+            guard let item else { return }
+            selectedPhoto = nil
+            Task {
+                guard let data = try? await item.loadTransferable(type: Data.self) else {
+                    addError = "Couldn't load that photo."
+                    return
+                }
+                attach(compressedJPEG(from: data))
+            }
+        }
+    }
+
+    private func attach(_ photo: Data) {
+        attachedPhoto = photo
+        addError = nil
+    }
+
+    private func send() {
+        guard canSend, !isEstimating else { return }
+        Task { await estimateAndAdd() }
+    }
+
+    /// Estimates a one-off entry from the attached photo and/or whatever is
+    /// typed in the describe field, and adds it to the slot. If the estimate
+    /// fails, a text-only description is still logged by name so it isn't
+    /// lost; with a photo attached everything stays put for another try.
+    private func estimateAndAdd() async {
+        let description = trimmedDescription
+        let photo = attachedPhoto
+        guard photo != nil || !description.isEmpty, !isEstimating else { return }
+        isEstimating = true
+        addError = nil
+        defer { isEstimating = false }
+        do {
+            let result = try await APIService.estimateMeal(MealEstimateRequest(
+                description: description,
+                imageBase64: photo?.base64EncodedString(),
+                imageMediaType: photo == nil ? nil : "image/jpeg"
+            ))
+            let name = result.name.isEmpty ? (description.isEmpty ? "Meal" : description) : result.name
+            saveEntry(MealEntry(
+                name: name, calories: result.calories, fat: result.fat, protein: result.protein,
+                carbs: result.carbs, fiber: result.fiber, sugar: result.sugar
+            ))
+            describeText = ""
+            attachedPhoto = nil
+        } catch {
+            if photo != nil || description.isEmpty {
+                addError = "\(error.localizedDescription) Tap the arrow to try again."
+            } else {
+                saveEntry(MealEntry(name: description))
+                describeText = ""
+                addError = "Added without nutrition — the estimate failed. Tap it to fill it in."
+            }
+        }
+    }
+
+    /// Applies a change to this slot's foods. An emptied slot is removed
+    /// outright, matching how the grid and the server treat empty slots.
+    private func updateFoods(_ change: (inout [Int: Double]) -> Void) {
+        var assigned = coordinator.assignments[slot] ?? [:]
+        change(&assigned)
+        coordinator.assignments[slot] = assigned.isEmpty ? nil : assigned
+    }
+
+    private func updateEntries(_ change: (inout [MealEntry]) -> Void) {
+        var list = coordinator.slotEntries[slot] ?? []
+        change(&list)
+        coordinator.slotEntries[slot] = list.isEmpty ? nil : list
+    }
+
+    /// Adds a new one-off entry, or replaces the one with the same id.
+    private func saveEntry(_ entry: MealEntry) {
+        coordinator.snapshotCalendarState()
+        updateEntries { list in
+            if let index = list.firstIndex(where: { $0.id == entry.id }) {
+                list[index] = entry
+            } else {
+                list.append(entry)
+            }
+        }
+    }
+}
+
+/// A food in the slot sheet with an editable quantity. Accepts the same
+/// input as the Food tab's quantity field: numbers and simple fractions.
+private struct MealSlotFoodRow: View {
+    let title: String
+    let quantity: Double
+    let onChange: (Double) -> Void
+    let onBeginEditing: () -> Void
+
+    @State private var text: String
+    @FocusState private var isFocused: Bool
+
+    init(title: String, quantity: Double, onChange: @escaping (Double) -> Void, onBeginEditing: @escaping () -> Void) {
+        self.title = title
+        self.quantity = quantity
+        self.onChange = onChange
+        self.onBeginEditing = onBeginEditing
+        _text = State(initialValue: Self.fieldText(quantity))
+    }
+
+    /// Text that `QuantityMath.parse` reads back to the same value: whole
+    /// numbers, pure fractions ("1/3"), or a short decimal — never the
+    /// mixed-number form ("1 1/2"), which it can't parse.
+    private static func fieldText(_ value: Double) -> String {
+        if value == value.rounded() { return String(Int(value)) }
+        let fraction = QuantityMath.formatAsFraction(value)
+        if !fraction.contains(" ") { return fraction }
+        return String(format: "%g", (value * 100).rounded() / 100)
+    }
+
+    var body: some View {
+        HStack {
+            Text(title)
+            Spacer()
+            // A tinted pill like the food detail's Servings field, so it
+            // reads as an editable amount (a bare "×" looked like a remove
+            // button).
+            TextField("1", text: $text)
+                .fontWeight(.semibold)
+                .foregroundStyle(.blue)
+                .keyboardType(.numbersAndPunctuation)
+                .multilineTextAlignment(.center)
+                .frame(width: 44)
+                .padding(.vertical, 4)
+                .background(Color.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .focused($isFocused)
+        }
+        .onChange(of: text) { _, new in
+            let filtered = new.filter { $0.isNumber || $0 == "." || $0 == "/" }
+            if filtered != new {
+                text = filtered
+                return
+            }
+            guard isFocused, !filtered.isEmpty else { return }
+            let parsed = QuantityMath.parse(filtered)
+            if parsed > 0 { onChange(parsed) }
+        }
+        .onChange(of: isFocused) { _, focused in
+            if focused {
+                onBeginEditing()
+            } else {
+                // Settle on the stored value, clearing an empty or partial entry.
+                text = Self.fieldText(quantity)
+            }
+        }
+    }
+}
+
+/// Edits a one-off entry's name and nutrition, which live on the slot only.
+/// To re-estimate with AI instead, remove the entry and add it again.
+private struct MealEntryForm: View {
+    let existingID: String
+    let onSave: (MealEntry) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var name: String
+    @State private var macros: NutritionDraft
+
+    init(existing: MealEntry, onSave: @escaping (MealEntry) -> Void) {
+        existingID = existing.id
+        self.onSave = onSave
+        _name = State(initialValue: existing.name)
+        _macros = State(initialValue: NutritionDraft(existing.nutrition))
+    }
+
+    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        Form {
+            Section("Name") {
+                TextField("Name", text: $name)
+                    .autocorrectionDisabled()
+            }
+            Section("Nutrition") {
+                NutritionFieldGrid(values: $macros)
+            }
+        }
+        .navigationTitle("Edit Food")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save") { save() }
+                    .disabled(trimmedName.isEmpty)
+            }
+        }
+    }
+
+    private func save() {
+        let nutrition = macros.nutrition
+        var entry = MealEntry(
+            name: trimmedName,
+            calories: nutrition.calories,
+            fat: nutrition.fat,
+            protein: nutrition.protein,
+            carbs: nutrition.carbs,
+            fiber: nutrition.fiber,
+            sugar: nutrition.sugar
+        )
+        entry.id = existingID
+        onSave(entry)
+        dismiss()
     }
 }

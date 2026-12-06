@@ -44,8 +44,8 @@ struct Nutrition {
         return max(carbs - (fiber ?? 0), 0)
     }
 
-    func parts(labels: [String] = Nutrition.defaultLabels, netCarbsEnabled: Bool = false, displayFiberEnabled: Bool = true, displaySugarEnabled: Bool = true) -> [String] {
-        let values = [calories, fat, protein, netCarbsEnabled ? netCarbs : carbs, displayFiberEnabled ? fiber : nil, displaySugarEnabled ? sugar : nil]
+    func parts(labels: [String] = Nutrition.defaultLabels, netCarbsEnabled: Bool = false) -> [String] {
+        let values = [calories, fat, protein, netCarbsEnabled ? netCarbs : carbs, fiber, sugar]
         let effectiveLabels = netCarbsEnabled
             ? labels.map { $0.contains("Carb") ? $0.replacingOccurrences(of: "Carb", with: "Net Carb") : $0 }
             : labels
@@ -54,8 +54,8 @@ struct Nutrition {
         }
     }
 
-    func summary(labels: [String] = Nutrition.defaultLabels, separator: String = ", ", netCarbsEnabled: Bool = false, displayFiberEnabled: Bool = true, displaySugarEnabled: Bool = true) -> String? {
-        let parts = parts(labels: labels, netCarbsEnabled: netCarbsEnabled, displayFiberEnabled: displayFiberEnabled, displaySugarEnabled: displaySugarEnabled)
+    func summary(labels: [String] = Nutrition.defaultLabels, separator: String = ", ", netCarbsEnabled: Bool = false) -> String? {
+        let parts = parts(labels: labels, netCarbsEnabled: netCarbsEnabled)
         return parts.isEmpty ? nil : parts.joined(separator: separator)
     }
 

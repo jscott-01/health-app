@@ -92,20 +92,24 @@ class HealthRead(HealthBase):
 
 # ── Meal-plan calendar ────────────────────────────────────────────────────────
 #
-# Dates are "YYYY-MM-DD" strings and times "HH:MM" strings throughout — the
+# Dates are "YYYY-MM-DD" strings throughout — the
 # calendar is a local-day grid, so storing wall-clock strings sidesteps the
 # SQLite timezone-stripping issue that bit `created_at`. ISO date strings
 # compare lexicographically, so indexed range queries work directly.
 
 
 class CalendarSlot(SQLModel, table=True):
-    """One meal slot that has content: assigned foods and/or a time.
-    Empty slots are not stored. `foods` maps health id → quantity."""
+    """One meal slot that has content: assigned foods and/or one-off
+    entries. Empty slots are not stored. `foods` maps health id →
+    quantity; `entries` holds one-off meals (see CalendarEntry).
+
+    Databases from before slot times were removed still carry an unused
+    nullable `time` column; it is never read or written."""
     id: Optional[int] = Field(default=None, primary_key=True)
     date: str = Field(index=True)
     slot_index: int
-    time: Optional[str] = None
     foods: dict = Field(default={}, sa_column=Column(JSON))
+    entries: list = Field(default=[], sa_column=Column(JSON))
 
 
 class CalendarDay(SQLModel, table=True):
@@ -129,11 +133,20 @@ class AIUsage(SQLModel, table=True):
     count: int = 0
 
 
+class CalendarEntry(NutritionFields):
+    """A one-off meal logged straight onto a slot (typed, or estimated from
+    a description or photo) without becoming a Health record. Nutrition is
+    for the whole amount eaten. `id` is client-generated and only needs to
+    be unique within its slot."""
+    id: str
+    name: str
+
+
 class CalendarSlotData(BaseModel):
     date: str
     slot_index: int
-    time: Optional[str] = None
     foods: Dict[int, float] = {}
+    entries: List[CalendarEntry] = []
 
 
 class CalendarDayCount(BaseModel):

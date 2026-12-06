@@ -30,7 +30,7 @@ struct ComboGenerateView: View {
                     Text("Describe the dish, or paste recipe text directly. At least one of description, URL, or photo is required.")
                 }
 
-                Section("Yield (optional)") {
+                Section("Yield") {
                     TextField("e.g. 4 servings, 6 cups", text: $yieldAmount)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
@@ -165,19 +165,5 @@ struct ComboGenerateView: View {
         } catch {
             errorMessage = error.localizedDescription
         }
-    }
-
-    // Compress to JPEG and resize so base64 stays within Anthropic's 5 MB limit.
-    private func compressedJPEG(from data: Data) -> Data {
-        guard let image = UIImage(data: data) else { return data }
-        let maxBytes = 3_500_000
-        var quality: CGFloat = 0.85
-        while quality > 0.1 {
-            if let jpeg = image.jpegData(compressionQuality: quality), jpeg.count <= maxBytes {
-                return jpeg
-            }
-            quality -= 0.15
-        }
-        return image.jpegData(compressionQuality: 0.1) ?? data
     }
 }

@@ -9,8 +9,6 @@ struct ItemDetailView: View {
     @Binding var isEditingServings: Bool
 
     @AppStorage("netCarbsEnabled") private var netCarbsEnabled = true
-    @AppStorage("displayFiberEnabled") private var displayFiberEnabled = false
-    @AppStorage("displaySugarEnabled") private var displaySugarEnabled = false
 
     var body: some View {
         let servings = QuantityMath.parse(servingsText)
@@ -23,14 +21,12 @@ struct ItemDetailView: View {
             sugar: health.sugar.map { $0 * servings }
         )
         VStack(alignment: .leading, spacing: 4) {
-            if let summary = nutrition.summary(netCarbsEnabled: netCarbsEnabled, displayFiberEnabled: displayFiberEnabled, displaySugarEnabled: displaySugarEnabled) {
+            if !nutrition.isEmpty {
                 Text("Nutrition")
                     .font(.subheadline)
                     .fontWeight(.semibold)
                     .foregroundStyle(.secondary)
-                Text(summary)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                NutritionDisplayGrid(nutrition: nutrition, netCarbsEnabled: netCarbsEnabled)
                 Spacer().frame(height: 8)
             }
             ServingsRow(servingsText: $servingsText, isEditing: $isEditingServings)
@@ -42,7 +38,7 @@ struct ItemDetailView: View {
                     .foregroundStyle(.secondary)
                 Text(health.itemDescription)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary)
             }
             if !health.links.isEmpty {
                 Spacer().frame(height: 8)
@@ -130,8 +126,6 @@ struct ComboDetailView: View {
     @Binding var disabledInstructions: Set<Int>
 
     @AppStorage("netCarbsEnabled") private var netCarbsEnabled = true
-    @AppStorage("displayFiberEnabled") private var displayFiberEnabled = false
-    @AppStorage("displaySugarEnabled") private var displaySugarEnabled = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -176,14 +170,12 @@ struct ComboDetailView: View {
                 fiber:    totalFiber > 0 ? totalFiber : nil,
                 sugar:    totalSugar > 0 ? totalSugar : nil
             )
-            if let summary = totals.summary(netCarbsEnabled: netCarbsEnabled, displayFiberEnabled: displayFiberEnabled, displaySugarEnabled: displaySugarEnabled) {
+            if !totals.isEmpty {
                 Text("Nutrition")
                     .font(.subheadline)
                     .fontWeight(.semibold)
                     .foregroundStyle(.secondary)
-                Text(summary)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                NutritionDisplayGrid(nutrition: totals, netCarbsEnabled: netCarbsEnabled)
                 Spacer().frame(height: 8)
             }
         }
@@ -213,7 +205,7 @@ struct ComboDetailView: View {
                     HStack {
                         Text(health.comboItems[index].name)
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.primary)
                             .strikethrough(disabledItems.contains(index))
                         if !health.comboItems[index].quantity.isEmpty {
                             Spacer()
@@ -225,7 +217,7 @@ struct ComboDetailView: View {
                             }()
                             Text(displayQty)
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.primary)
                                 .strikethrough(disabledItems.contains(index))
                         }
                     }
@@ -269,7 +261,7 @@ struct ComboDetailView: View {
                         .strikethrough(disabledInstructions.contains(index))
                     Text(health.instructions[index])
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary)
                         .strikethrough(disabledInstructions.contains(index))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -309,6 +301,51 @@ struct LinksSection: View {
                     }
                     .buttonStyle(.plain)
                 }
+            }
+        }
+    }
+}
+
+/// Read-only counterpart of the form's nutrition grid: the same two rows of
+/// three labelled values with dividers, in a filled pill. Unknown values
+/// show a dash so the layout stays fixed.
+struct NutritionDisplayGrid: View {
+    let nutrition: Nutrition
+    let netCarbsEnabled: Bool
+    /// False inside a List row, which already supplies the pill.
+    var filled = true
+
+    private typealias Cell = (label: String, value: Double?)
+
+    var body: some View {
+        VStack(spacing: 10) {
+            row([("Cal", nutrition.calories), ("Fat (g)", nutrition.fat), ("Pro (g)", nutrition.protein)])
+            row([
+                netCarbsEnabled ? ("Net Carb (g)", nutrition.netCarbs) : ("Carb (g)", nutrition.carbs),
+                ("Fiber (g)", nutrition.fiber),
+                ("Sugar (g)", nutrition.sugar),
+            ])
+        }
+        .padding(.horizontal, filled ? 14 : 0)
+        .padding(.vertical, filled ? 12 : 4)
+        .background(
+            filled ? Color(.secondarySystemBackground) : Color.clear,
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
+        .padding(.vertical, filled ? 4 : 0)
+    }
+
+    private func row(_ cells: [Cell]) -> some View {
+        HStack(spacing: 4) {
+            ForEach(cells.indices, id: \.self) { index in
+                if index > 0 {
+                    Text("|").foregroundStyle(.secondary)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(cells[index].label).font(.caption).foregroundStyle(.secondary)
+                    Text(cells[index].value.map(QuantityMath.formatOneDecimal) ?? "–")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }

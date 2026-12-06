@@ -273,3 +273,53 @@ def test_wrongly_typed_lists_become_empty(client, monkeypatch):
 def test_estimate_rejects_off_format_replies_with_502(client, monkeypatch, reply):
     stub_claude(monkeypatch, reply)
     assert estimate(client).status_code == 502
+
+
+# ── One-off meal estimation ──────────────────────────────────────────────────
+
+def test_meal_estimate_from_description(client, monkeypatch):
+    seen = stub_claude(monkeypatch, {
+        "name": " Chicken burrito ", "calories": 650, "fat": 22, "protein": 35,
+        "carbs": 70, "fiber": 9, "sugar": None, "extra": "ignored",
+    })
+    response = client.post("/meal/estimate", json={"description": "chicken burrito"})
+    assert response.status_code == 200
+    assert response.json() == {
+        "name": "Chicken burrito", "calories": 650, "fat": 22, "protein": 35,
+        "carbs": 70, "fiber": 9, "sugar": None,
+    }
+    assert seen["model"] == ai.MODEL_SMART
+
+
+def test_meal_estimate_accepts_a_photo_alone(client, monkeypatch):
+    stub_claude(monkeypatch, {"name": "Granola bar", "calories": 190})
+    response = client.post("/meal/estimate", json={"image_base64": "aGk="})
+    assert response.status_code == 200
+    assert response.json()["name"] == "Granola bar"
+
+
+def test_meal_estimate_requires_a_description_or_photo(client, monkeypatch):
+    seen = stub_claude(monkeypatch, {"name": "x"})
+    assert client.post("/meal/estimate", json={"description": "   "}).status_code == 400
+    assert "model" not in seen
+
+
+def test_meal_estimate_falls_back_to_the_description_for_a_name(client, monkeypatch):
+    stub_claude(monkeypatch, {"calories": 300})
+    body = client.post("/meal/estimate", json={"description": "leftover pasta"}).json()
+    assert body["name"] == "leftover pasta"
+    assert body["calories"] == 300
+
+
+@pytest.mark.parametrize("reply", [["burrito"], {"name": "Burrito", "calories": "lots"}])
+def test_meal_estimate_rejects_off_format_replies(client, monkeypatch, reply):
+    stub_claude(monkeypatch, reply)
+    assert client.post("/meal/estimate", json={"description": "burrito"}).status_code == 502
+
+
+def test_meal_estimate_counts_against_the_rate_limit(client, monkeypatch):
+    stub_claude(monkeypatch, {"name": "Burrito"})
+    monkeypatch.setattr(ai, "AI_DAILY_LIMIT", 1)
+    body = {"description": "burrito"}
+    assert client.post("/meal/estimate", json=body, headers={"X-Client-ID": "d"}).status_code == 200
+    assert client.post("/meal/estimate", json=body, headers={"X-Client-ID": "d"}).status_code == 429

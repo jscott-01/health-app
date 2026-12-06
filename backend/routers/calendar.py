@@ -29,8 +29,13 @@ def get_calendar(start: str, end: str, session: Session = Depends(get_session)):
     ).all()
     return CalendarWindow(
         slots=[
-            CalendarSlotData(date=s.date, slot_index=s.slot_index, time=s.time, foods=s.foods)
+            CalendarSlotData(
+                date=s.date, slot_index=s.slot_index,
+                foods=s.foods, entries=s.entries or [],
+            )
             for s in slots
+            # Skips rows left over from when a slot could hold only a time.
+            if s.foods or s.entries
         ],
         day_counts=[CalendarDayCount(date=d.date, slot_count=d.slot_count) for d in days],
     )
@@ -53,13 +58,13 @@ def put_calendar(payload: CalendarWindowUpdate, session: Session = Depends(get_s
     for slot in payload.slots:
         if not (payload.start <= slot.date < payload.end):
             continue
-        if not slot.foods and slot.time is None:
+        if not slot.foods and not slot.entries:
             continue
         session.add(CalendarSlot(
             date=slot.date,
             slot_index=slot.slot_index,
-            time=slot.time,
             foods={str(food_id): quantity for food_id, quantity in slot.foods.items()},
+            entries=[entry.model_dump() for entry in slot.entries],
         ))
     for day in payload.day_counts:
         if not (payload.start <= day.date < payload.end):

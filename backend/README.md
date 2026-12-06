@@ -42,12 +42,12 @@ touch `health.db`, the network, or the Anthropic API.
 | GET    | `/health/{id}` | Get one |
 | PATCH  | `/health/{id}` | Update; an explicit `null` clears a value, an omitted key leaves it |
 | DELETE | `/health/{id}` | Delete one |
-| GET    | `/calendar?start&end` | Meal-plan slots/day counts in `[start, end)` (dates `YYYY-MM-DD`) |
+| GET    | `/calendar?start&end` | Meal-plan slots (foods and one-off entries) and day counts in `[start, end)` (dates `YYYY-MM-DD`) |
 | PUT    | `/calendar` | Replace the `[start, end)` range with the payload's slots/day counts |
 | POST   | `/nutrition/estimate` | AI nutrition estimate for a list of ingredients |
+| POST   | `/meal/estimate` | AI name and nutrition for a one-off meal, from a description and/or photo |
 | POST   | `/combo/generate` | AI recipe from a description, URL, video or photo |
 | POST   | `/combo/edit` | AI edit of an existing recipe |
-| GET    | `/barcode/{code}` | Open Food Facts lookup |
 
 The calendar API is deliberately windowed: the app only ever fetches and saves
 the visible week plus a small buffer, never full history, so both tables are

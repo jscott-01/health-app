@@ -44,3 +44,18 @@ struct CameraCaptureView: UIViewControllerRepresentable {
         }
     }
 }
+
+/// Re-encodes a photo as JPEG, lowering quality until its base64 form stays
+/// within Anthropic's 5 MB image limit.
+func compressedJPEG(from data: Data) -> Data {
+    guard let image = UIImage(data: data) else { return data }
+    let maxBytes = 3_500_000
+    var quality: CGFloat = 0.85
+    while quality > 0.1 {
+        if let jpeg = image.jpegData(compressionQuality: quality), jpeg.count <= maxBytes {
+            return jpeg
+        }
+        quality -= 0.15
+    }
+    return image.jpegData(compressionQuality: 0.1) ?? data
+}

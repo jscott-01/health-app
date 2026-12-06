@@ -1,6 +1,6 @@
 # HealthApp
 
-A personal food, meal-planning and habit tracker.
+A personal food and meal-planning tracker.
 
 - `HealthApp/` and `HealthApp.xcodeproj` — the SwiftUI iOS app (iOS 17+). Open
   the project in Xcode and run it on a simulator; it talks to the backend at

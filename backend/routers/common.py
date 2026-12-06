@@ -1,4 +1,4 @@
-"""Validation shared by the date-windowed routers (calendar, habits)."""
+"""Validation for the date-windowed calendar router."""
 import re
 
 from fastapi import HTTPException

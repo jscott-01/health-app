@@ -24,10 +24,6 @@
 		AAAAAAAAAAAAAAAAAAAAAA47 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA46 /* SettingsView.swift */; };
 		AAAAAAAAAAAAAAAAAAAAAA48 /* CalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA49 /* CalendarView.swift */; };
 		AAAAAAAAAAAAAAAAAAAAAA60 /* CalendarView+Meals.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA61 /* CalendarView+Meals.swift */; };
-		AAAAAAAAAAAAAAAAAAAAAA58 /* HabitModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA59 /* HabitModels.swift */; };
-		AAAAAAAAAAAAAAAAAAAAAA5A /* CalendarView+Habits.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA5B /* CalendarView+Habits.swift */; };
-		AAAAAAAAAAAAAAAAAAAAAA5C /* CalendarView+HabitsGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA5D /* CalendarView+HabitsGrid.swift */; };
-		AAAAAAAAAAAAAAAAAAAAAA5E /* HabitsCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA5F /* HabitsCoordinator.swift */; };
 		AAAAAAAAAAAAAAAAAAAAAA51 /* MealPlanningCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA50 /* MealPlanningCoordinator.swift */; };
 		AAAAAAAAAAAAAAAAAAAAAA53 /* QuantityMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA52 /* QuantityMath.swift */; };
 		AAAAAAAAAAAAAAAAAAAAAA55 /* HealthRowDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA54 /* HealthRowDetails.swift */; };
@@ -53,10 +49,6 @@
 		AAAAAAAAAAAAAAAAAAAAAA46 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA49 /* CalendarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarView.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA61 /* CalendarView+Meals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CalendarView+Meals.swift"; sourceTree = "<group>"; };
-		AAAAAAAAAAAAAAAAAAAAAA59 /* HabitModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HabitModels.swift"; sourceTree = "<group>"; };
-		AAAAAAAAAAAAAAAAAAAAAA5B /* CalendarView+Habits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CalendarView+Habits.swift"; sourceTree = "<group>"; };
-		AAAAAAAAAAAAAAAAAAAAAA5D /* CalendarView+HabitsGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CalendarView+HabitsGrid.swift"; sourceTree = "<group>"; };
-		AAAAAAAAAAAAAAAAAAAAAA5F /* HabitsCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HabitsCoordinator.swift"; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA50 /* MealPlanningCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealPlanningCoordinator.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA52 /* QuantityMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuantityMath.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA54 /* HealthRowDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthRowDetails.swift; sourceTree = "<group>"; };
@@ -109,10 +101,6 @@
 				AAAAAAAAAAAAAAAAAAAAAA46 /* SettingsView.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA49 /* CalendarView.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA61 /* CalendarView+Meals.swift */,
-				AAAAAAAAAAAAAAAAAAAAAA59 /* HabitModels.swift */,
-				AAAAAAAAAAAAAAAAAAAAAA5B /* CalendarView+Habits.swift */,
-				AAAAAAAAAAAAAAAAAAAAAA5D /* CalendarView+HabitsGrid.swift */,
-				AAAAAAAAAAAAAAAAAAAAAA5F /* HabitsCoordinator.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA50 /* MealPlanningCoordinator.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA52 /* QuantityMath.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA54 /* HealthRowDetails.swift */,
@@ -207,10 +195,6 @@
 				AAAAAAAAAAAAAAAAAAAAAA47 /* SettingsView.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA48 /* CalendarView.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA60 /* CalendarView+Meals.swift in Sources */,
-				AAAAAAAAAAAAAAAAAAAAAA58 /* HabitModels.swift in Sources */,
-				AAAAAAAAAAAAAAAAAAAAAA5A /* CalendarView+Habits.swift in Sources */,
-				AAAAAAAAAAAAAAAAAAAAAA5C /* CalendarView+HabitsGrid.swift in Sources */,
-				AAAAAAAAAAAAAAAAAAAAAA5E /* HabitsCoordinator.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA51 /* MealPlanningCoordinator.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA53 /* QuantityMath.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA55 /* HealthRowDetails.swift in Sources */,

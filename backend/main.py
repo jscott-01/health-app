@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from database import init_db
-from routers import ai, calendar, habits, health
+from routers import ai, calendar, health
 
 load_dotenv()
 
@@ -33,5 +33,4 @@ def status():
 
 app.include_router(health.router)
 app.include_router(calendar.router)
-app.include_router(habits.router)
 app.include_router(ai.router)

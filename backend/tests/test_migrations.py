@@ -6,8 +6,9 @@ from datetime import date
 
 import database
 
-# The schema as it was before tags, source, fiber, sugar and habit colors
-# existed, with nutrition stored as TEXT ('' = unknown).
+# The schema as it was before tags, source, fiber and sugar existed, with
+# nutrition stored as TEXT ('' = unknown). The habitcategory table is from the
+# removed habits feature: databases that still hold it must start up cleanly.
 OLD_SCHEMA = """
 CREATE TABLE health (
     id INTEGER PRIMARY KEY,
@@ -80,13 +81,13 @@ def test_old_database_is_upgraded_without_losing_rows(db, client_factory):
 
     with client_factory() as client:
         items = client.get("/health").json()
-        structure = client.get("/habits/structure").json()
 
     types = column_types(db, "health")
     for column in database.NUTRITION_COLUMNS:
         assert types[column] in ("REAL", "FLOAT"), column
     assert {"tags", "source"} <= types.keys()
-    assert "color" in column_types(db, "habitcategory")
+    # Leftover tables from removed features are left alone, not dropped.
+    assert "name" in column_types(db, "habitcategory")
 
     oats, omelette = items
     assert oats["title"] == "Oats"
@@ -111,11 +112,6 @@ def test_old_database_is_upgraded_without_losing_rows(db, client_factory):
     assert salt["name"] == "salt" and salt["calories"] is None
     assert omelette["instructions"] == ["Whisk", "Cook"]
     assert omelette["links"] == [{"title": "", "url": "https://example.com"}]
-
-    assert structure["categories"] == [{
-        "name": "Fitness", "subcategories": ["Cardio"], "collapsed": False,
-        "color": None, "schedule": None, "schedule_effective_from": None,
-    }]
 
 
 def test_upgraded_database_accepts_new_writes(db, client_factory):
@@ -146,7 +142,9 @@ def test_fresh_database_starts_empty_with_no_backup(db, client_factory, tmp_path
     assert not db.exists()
     with client_factory() as client:
         assert client.get("/health").json() == []
-        assert client.get("/habits/structure").json() == {"categories": []}
+        assert client.get("/calendar", params={"start": "2026-01-05", "end": "2026-01-12"}).json() == {
+            "slots": [], "day_counts": [],
+        }
     assert not (tmp_path / "backups").exists()
 
 

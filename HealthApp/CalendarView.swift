@@ -10,12 +10,6 @@ struct DraggedMealSlot: Codable, Transferable {
     }
 }
 
-/// Top-level calendar content switch: the meal-planning grid, or the
-/// habits grid.
-private enum CalendarTab {
-    case meals, habits
-}
-
 struct CalendarView: View {
     @EnvironmentObject var coordinator: MealPlanningCoordinator
     @EnvironmentObject var viewModel: HealthViewModel
@@ -33,62 +27,6 @@ struct CalendarView: View {
     /// Week-foods display: false = items and combos in separate sections
     /// (combos show their ingredients), true = one flat combined list.
     @State var weekFoodsCombined = false
-    @State private var calendarTab: CalendarTab = .meals
-    /// Collapsed categories showing their day-notes face instead of the
-    /// checkbox/summary one, toggled by the icon below each collapsed
-    /// column. View state only — not persisted, unlike collapse itself.
-    @State var collapsedNotesGroups: Set<UUID> = []
-    /// All persistent habit data plus edit-session selection/clipboard/undo
-    /// state, with didSet-driven backend sync — see HabitsCoordinator. The
-    /// view keeps only UI state below.
-    @StateObject var habits = HabitsCoordinator()
-    /// The note the bottom editor bar is editing (normal view only); the
-    /// grid cells themselves are read-only previews.
-    @State var habitNoteEditTarget: HabitNoteKey?
-    @FocusState var noteBarFocused: Bool
-    /// Drop-target highlights for the normal-view reorder drags, the habits
-    /// counterpart of `dragTargetSlot`.
-    @State var dragTargetHabitCategory: UUID?
-    @State var dragTargetHabitColumn: DraggedHabitColumn?
-    /// True while the Habits tab's edit session (adding/removing categories
-    /// and subcategory columns) is active.
-    @State var isEditingHabits = false
-    /// Which sub-mode the edit session is in; every session opens in Layout.
-    @State var habitsEditMode: HabitsEditMode = .layout
-    /// Working copies edited in the Schedule sub-mode (7 texts per
-    /// category), seeded from the saved schedules on entry and committed
-    /// per category via its Set button.
-    @State var scheduleDrafts: [UUID: [String]] = [:]
-    /// The category awaiting a new column name via the add-column alert.
-    @State var addingSubcategoryToGroup: UUID?
-    @State var newSubcategoryName = ""
-    @State var showingAddCategory = false
-    @State var newCategoryName = ""
-    /// The category queued behind the remove-confirmation alert, and the
-    /// all-time row counts its deletion would affect (fetched just before
-    /// the alert shows; nil when the fetch failed, falling back to the
-    /// generic warning).
-    @State var categoryPendingRemoval: UUID?
-    @State var categoryRemovalStats: HabitCategoryStatsDTO?
-    /// Column counterpart — set only when the column has stored checks (or
-    /// the stats fetch failed); empty columns delete without asking. nil
-    /// count means the fetch failed, falling back to the generic warning.
-    @State var columnPendingRemoval: (groupID: UUID, columnID: UUID)?
-    @State var columnRemovalChecks: Int?
-    /// A just-added category the horizontal scroll should slide over to —
-    /// otherwise a new category can land offscreen with no visible effect.
-    @State var pendingCategoryScroll: String?
-    /// The category whose color-swatch popover is open (Layout mode's
-    /// header dot).
-    @State var colorPickingCategory: UUID?
-    /// Rename-in-place: tapping a title while editing opens an alert
-    /// prefilled with the current name.
-    @State var renamingCategory: UUID?
-    @State var renamingSubcategory: (groupID: UUID, columnID: UUID)?
-    @State var renameText = ""
-    /// Message for the duplicate-name warning alert, shown when an add or
-    /// rename collides with an existing category/column name.
-    @State var duplicateNameWarning: String?
     /// True while edit mode was entered automatically for a Food-tab
     /// recording flow rather than by the user, so it can exit automatically
     /// when the recording completes (and cancel the recording if dismissed).
@@ -204,7 +142,6 @@ struct CalendarView: View {
             Spacer()
             Button {
                 coordinator.syncError = nil
-                habits.syncError = nil
             } label: {
                 Image(systemName: "xmark")
                     .font(.caption.weight(.semibold))
@@ -219,8 +156,8 @@ struct CalendarView: View {
     }
 
     /// While editing, undo/redo sits beside the month label and
-    /// copy/paste/clear takes the right edge; outside edit mode the right
-    /// edge holds the Meals/Habits toggle.
+    /// copy/paste/clear takes the right edge; outside edit mode the
+    /// week-foods button sits beside the month.
     private var weekNavigationBar: some View {
         HStack {
             Text(monthLabel)
@@ -233,58 +170,17 @@ struct CalendarView: View {
                 editClipboardControls
                     .transition(.opacity)
             } else {
-                if isEditingHabits {
-                    habitsUndoRedoControls
-                        .padding(.leading, 14)
-                        .transition(.opacity)
+                // Week-at-a-glance foods list, beside the month it
+                // summarizes.
+                Button {
+                    showingWeekFoods = true
+                } label: {
+                    Image(systemName: "list.bullet")
+                        .font(.system(size: 15, weight: .semibold))
                 }
-                if calendarTab == .meals {
-                    // Week-at-a-glance foods list, beside the month it
-                    // summarizes.
-                    Button {
-                        showingWeekFoods = true
-                    } label: {
-                        Image(systemName: "list.bullet")
-                            .font(.system(size: 15, weight: .semibold))
-                    }
-                    .padding(.leading, 14)
-                    .transition(.opacity)
-                }
+                .padding(.leading, 14)
+                .transition(.opacity)
                 Spacer()
-                // While habits editing the Meals/Habits toggle hides,
-                // mirroring how the meals edit session owns the bar. The
-                // right edge holds each sub-mode's primary control: Cells
-                // gets the clipboard, Layout the add-category button (kept
-                // out of the grid so it doesn't sit at the end of the
-                // horizontal scroll).
-                if isEditingHabits {
-                    if habitsEditMode == .cells {
-                        habitsClipboardControls
-                            .transition(.opacity)
-                    } else if habitsEditMode == .layout && habitGroups.count < CalendarView.maxHabitCategories {
-                        Button {
-                            showingAddCategory = true
-                        } label: {
-                            HStack(spacing: 4) {
-                                Text("Category")
-                                    .font(isRegularWidth ? .body : .subheadline)
-                                Image(systemName: "plus.circle.fill")
-                                    .font(.system(size: 17))
-                            }
-                            .foregroundStyle(.blue)
-                        }
-                        .buttonStyle(.plain)
-                        .transition(.opacity)
-                    }
-                } else {
-                    Picker("Calendar Content", selection: $calendarTab) {
-                        Text("Meals").tag(CalendarTab.meals)
-                        Text("Habits").tag(CalendarTab.habits)
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 148)
-                    .transition(.opacity)
-                }
             }
         }
         .padding(.horizontal, 16)
@@ -295,36 +191,16 @@ struct CalendarView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                // Plan mode hides the whole month row: the template is
-                // week-generic, so month/year and week navigation don't
-                // apply, and the reclaimed height helps the editor bar.
-                // Undo/redo moves to the top-right toolbar slot instead.
-                if !isScheduleHabitsMode {
-                    weekNavigationBar
-                } else {
-                    // Breathing room the hidden month row used to provide,
-                    // so the headers don't press against the toolbar.
-                    Color.clear
-                        .frame(height: 16)
-                }
-                if let syncError = coordinator.syncError ?? habits.syncError {
+                weekNavigationBar
+                if let syncError = coordinator.syncError {
                     syncErrorBanner(syncError)
                 }
-                switch calendarTab {
-                case .meals:
-                    mealsGrid
-                case .habits:
-                    habitsGrid
-                }
+                mealsGrid
                 if coordinator.isEditingCalendar {
                     switch coordinator.calendarEditFocus {
                     case .meals: addFoodBar
                     case .times: editTimeBar
                     }
-                }
-                if calendarTab == .habits, habitNoteEditTarget != nil,
-                   !isEditingHabits || isScheduleHabitsMode {
-                    habitNoteEditBar
                 }
             }
             .onGeometryChange(for: CGFloat.self) { proxy in
@@ -336,102 +212,55 @@ struct CalendarView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    switch calendarTab {
-                    case .meals:
-                        // Same combined-pill arrangement as the habits case
-                        // below. Branching the whole item's content (instead
-                        // of collapsing a picker inside a shared HStack)
-                        // avoids the lingering-oval artifact that once
-                        // forced these into separate toolbar items.
-                        if coordinator.isEditingCalendar {
-                            HStack(spacing: 12) {
-                                Button {
-                                    withAnimation { coordinator.isEditingCalendar.toggle() }
-                                } label: {
-                                    // Nudged right so the checkmark doesn't
-                                    // crowd the shared pill's leading edge.
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: 16, weight: .semibold))
-                                        .padding(.leading, 8)
-                                }
-                                Picker("Edit Focus", selection: $coordinator.calendarEditFocus) {
-                                    Text("Meals").tag(CalendarEditFocus.meals)
-                                    Text("Times").tag(CalendarEditFocus.times)
-                                }
-                                .pickerStyle(.segmented)
-                                .frame(width: 132)
-                            }
-                        } else {
+                    // While editing, the ✓ and the focus picker share one
+                    // toolbar item — and so one glass pill — because
+                    // separate items get a system-controlled gap that can't
+                    // be tightened.
+                    if coordinator.isEditingCalendar {
+                        HStack(spacing: 12) {
                             Button {
                                 withAnimation { coordinator.isEditingCalendar.toggle() }
                             } label: {
-                                Text("Edit")
+                                // Nudged right so the checkmark doesn't
+                                // crowd the shared pill's leading edge.
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .padding(.leading, 8)
                             }
+                            Picker("Edit Focus", selection: $coordinator.calendarEditFocus) {
+                                Text("Meals").tag(CalendarEditFocus.meals)
+                                Text("Times").tag(CalendarEditFocus.times)
+                            }
+                            .pickerStyle(.segmented)
+                            .frame(width: 132)
                         }
-                    case .habits:
-                        // While editing, the ✓ and the sub-mode picker share
-                        // one toolbar item — and so one glass pill — because
-                        // separate items get a system-controlled gap that
-                        // can't be tightened.
-                        if isEditingHabits {
-                            HStack(spacing: 12) {
-                                Button {
-                                    withAnimation { isEditingHabits.toggle() }
-                                } label: {
-                                    // Same leading nudge as the meals case.
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: 16, weight: .semibold))
-                                        .padding(.leading, 8)
-                                }
-                                // "Grid" over "Layout": segments size to
-                                // the widest label, so the shortest honest
-                                // word keeps the control narrow enough for
-                                // compact bars (the SE shoves the trailing
-                                // week-nav buttons into a non-functional
-                                // overflow when this group runs wide).
-                                Picker("Habits Edit Mode", selection: $habitsEditMode) {
-                                    Text("Cells").tag(HabitsEditMode.cells)
-                                    Text("Grid").tag(HabitsEditMode.layout)
-                                    Text("Plan").tag(HabitsEditMode.schedule)
-                                }
-                                .pickerStyle(.segmented)
-                                .fixedSize()
-                            }
-                        } else {
-                            Button {
-                                withAnimation { isEditingHabits.toggle() }
-                            } label: {
-                                Text("Edit")
-                            }
+                    } else {
+                        Button {
+                            withAnimation { coordinator.isEditingCalendar.toggle() }
+                        } label: {
+                            Text("Edit")
                         }
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    if isScheduleHabitsMode {
-                        // Week navigation is meaningless while editing the
-                        // week-generic plan; its slot hosts the undo/redo
-                        // pair displaced by the hidden month row.
-                        habitsUndoRedoControls
-                    } else {
-                        HStack(spacing: 16) {
-                            Button {
-                                changeWeek(by: -1)
-                            } label: {
-                                Image(systemName: "chevron.left")
-                                    .font(.system(size: 17, weight: .semibold))
-                            }
-                            Button {
-                                showingMonthPicker = true
-                            } label: {
-                                Image(systemName: "calendar")
-                                    .font(.system(size: 18, weight: .semibold))
-                            }
-                            Button {
-                                changeWeek(by: 1)
-                            } label: {
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 17, weight: .semibold))
-                            }
+                    HStack(spacing: 16) {
+                        Button {
+                            changeWeek(by: -1)
+                        } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 17, weight: .semibold))
+                        }
+                        Button {
+                            showingMonthPicker = true
+                        } label: {
+                            Image(systemName: "calendar")
+                                .font(.system(size: 18, weight: .semibold))
+                        }
+                        Button {
+                            changeWeek(by: 1)
+                        } label: {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 17, weight: .semibold))
                         }
                     }
                 }
@@ -444,67 +273,14 @@ struct CalendarView: View {
             .sheet(isPresented: $showingWeekFoods) {
                 weekFoodsSheet
             }
-            .background(habitEditAlerts)
-            // Leaving the Habits tab ends its edit session so the controls
-            // aren't left dangling when the user returns, and closes the
-            // note editor bar.
-            .onChange(of: calendarTab) { _, tab in
-                if tab != .habits {
-                    isEditingHabits = false
-                    habitNoteEditTarget = nil
-                }
-            }
-            // Undo history is an edit-session tool, matching the meal
-            // grid's session-scoped clipboard behavior. Every session
-            // opens in Layout.
-            .onChange(of: isEditingHabits) { _, editing in
-                // Crossing the edit boundary in either direction closes the
-                // editor bar: its binding differs per surface, and a target
-                // set in Plan must not survive into the normal view.
-                habitNoteEditTarget = nil
-                if editing {
-                    habitsEditMode = .cells
-                } else {
-                    habits.endEditSession()
-                    scheduleDrafts.removeAll()
-                }
-            }
-            // Leaving Cells drops the selection and the dashed copied
-            // markers — no invisible selection lingering behind Layout —
-            // but keeps the clipboard, so copy → rename in Layout → paste
-            // still works.
-            // The debounced habits save loses its last ~1s of edits if the
-            // app is killed inside the window; backgrounding is the last
-            // reliable moment to land them.
+            // The debounced save loses its last ~1s of edits if the app is
+            // killed inside the window; backgrounding is the last reliable
+            // moment to land them. Without it, a clear/assign made inside
+            // the debounce window is lost and the server restores the
+            // pre-edit state on next launch.
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background {
-                    Task { await habits.flushPendingSave() }
-                    // Same backstop for meals: without it, a clear/assign
-                    // made inside the debounce window is lost if iOS kills
-                    // the app, and the server restores the pre-edit state
-                    // on next launch.
                     Task { await coordinator.flushPendingSave() }
-                }
-            }
-            .onChange(of: habitsEditMode) { _, mode in
-                // A mode switch closes the editor bar — its target belongs
-                // to the surface being left.
-                habitNoteEditTarget = nil
-                if mode == .layout {
-                    withAnimation {
-                        selectedHabitCells.removeAll()
-                        selectedHabitNotes.removeAll()
-                        copiedHabitCells.removeAll()
-                        copiedHabitNotes.removeAll()
-                    }
-                }
-                // Schedule drafts live only while the sub-mode is open:
-                // seeded from the saved schedules on entry, discarded on
-                // exit — Set is the only commit.
-                if mode == .schedule {
-                    reseedScheduleDrafts()
-                } else {
-                    scheduleDrafts.removeAll()
                 }
             }
             .task {
@@ -517,23 +293,11 @@ struct CalendarView: View {
             // already-loaded buffer still covers it).
             .task(id: currentWeekStart) {
                 await coordinator.loadCalendarWindow(around: currentWeekStart)
-                // A (re)loaded window invalidates window-scoped UI: the
-                // editor bar's target and any Plan drafts describe data
-                // that was just replaced.
-                if await habits.loadWindow(around: currentWeekStart) {
-                    habitNoteEditTarget = nil
-                    if habitsEditMode == .schedule {
-                        reseedScheduleDrafts()
-                    }
-                }
             }
             .onChange(of: currentWeekStart) { _, _ in
                 if !coordinator.selectedSlots.isEmpty {
                     coordinator.selectedSlots.removeAll()
                 }
-                // The bar targets a date; a different week hides its cell,
-                // so editing would land invisibly.
-                habitNoteEditTarget = nil
             }
             // Entry/exit side effects for the edit session, centralized so
             // they run regardless of who toggles it (the ✓/Edit button, the

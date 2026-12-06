@@ -1,7 +1,7 @@
 # Health API (FastAPI)
 
 REST backend for the HealthApp iOS client: food items and combos, the
-meal-plan calendar, habits, and the AI-backed helpers. Backed by SQLite.
+meal-plan calendar, and the AI-backed helpers. Backed by SQLite.
 
 ## Run
 
@@ -44,19 +44,14 @@ touch `health.db`, the network, or the Anthropic API.
 | DELETE | `/health/{id}` | Delete one |
 | GET    | `/calendar?start&end` | Meal-plan slots/day counts in `[start, end)` (dates `YYYY-MM-DD`) |
 | PUT    | `/calendar` | Replace the `[start, end)` range with the payload's slots/day counts |
-| GET    | `/habits/structure` | Habit categories, in display order |
-| PUT    | `/habits/structure` | Replace all categories |
-| GET    | `/habits/days?start&end` | Checks and notes in `[start, end)` |
-| PUT    | `/habits/days` | Replace the `[start, end)` range of checks and notes |
-| GET    | `/habits/category-stats?name&subcategory=` | Stored check/note counts for a category |
 | POST   | `/nutrition/estimate` | AI nutrition estimate for a list of ingredients |
 | POST   | `/combo/generate` | AI recipe from a description, URL, video or photo |
 | POST   | `/combo/edit` | AI edit of an existing recipe |
 | GET    | `/barcode/{code}` | Open Food Facts lookup |
 
-The calendar and habits APIs are deliberately windowed: the app only ever
-fetches and saves the visible week plus a small buffer, never full history, so
-those tables are indexed on `date`.
+The calendar API is deliberately windowed: the app only ever fetches and saves
+the visible week plus a small buffer, never full history, so both tables are
+indexed on `date`.
 
 ### Example
 
@@ -69,7 +64,7 @@ curl -X POST http://127.0.0.1:8000/health \
 ## Files
 
 - `main.py` — app setup, CORS, router registration
-- `routers/` — `health`, `calendar`, `habits`, `ai`
+- `routers/` — `health`, `calendar`, `ai`
 - `models.py` — SQLModel tables + request/response schemas
 - `database.py` — engine, startup migrations, daily backup, per-request session
 - `tests/` — pytest suite

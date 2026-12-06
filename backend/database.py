@@ -31,7 +31,6 @@ def init_db() -> None:
     _ensure_tags_column()
     _ensure_source_column()
     _ensure_fiber_column()
-    _ensure_habit_color_column()
     _migrate_nutrition_to_real()
     _ensure_sugar_column()
 
@@ -139,16 +138,6 @@ def _ensure_sugar_column() -> None:
         columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(health)")}
         if "sugar" not in columns:
             conn.exec_driver_sql("ALTER TABLE health ADD COLUMN sugar REAL")
-            conn.commit()
-
-
-def _ensure_habit_color_column() -> None:
-    """Add the color column to habitcategory tables created before category
-    colors existed. NULL = the neutral (uncolored) look."""
-    with engine.connect() as conn:
-        columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(habitcategory)")}
-        if "color" not in columns:
-            conn.exec_driver_sql("ALTER TABLE habitcategory ADD COLUMN color TEXT")
             conn.commit()
 
 

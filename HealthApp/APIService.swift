@@ -8,6 +8,10 @@ struct NutritionResult: Decodable {
     let carbs: Double?
     let fiber: Double?
     let sugar: Double?
+
+    var nutrition: Nutrition {
+        Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs, fiber: fiber, sugar: sugar)
+    }
 }
 
 struct NutritionEstimateResponse: Decodable {
@@ -178,6 +182,10 @@ struct BarcodeLookupResult: Decodable {
     let fiber: Double?
     let sugar: Double?
     let serving: String
+
+    var nutrition: Nutrition {
+        Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs, fiber: fiber, sugar: sugar)
+    }
 }
 
 enum APIError: Error, LocalizedError {
@@ -235,143 +243,77 @@ struct APIService {
     private static let encoder = JSONEncoder()
 
     static func fetchHealth(source: String? = nil) async throws -> [HealthItem] {
-        var url = baseURL.appendingPathComponent("health")
-        if let source {
-            var components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
-            components.queryItems = [URLQueryItem(name: "source", value: source)]
-            url = components.url!
-        }
-        let (data, response) = try await URLSession.shared.data(from: url)
-        try validate(response, data: data)
-        return try decode([HealthItem].self, from: data)
+        try await get("health", query: source.map { [URLQueryItem(name: "source", value: $0)] } ?? [])
     }
 
     static func createHealth(_ newItem: NewHealthItem) async throws -> HealthItem {
-        var request = jsonRequest(path: "health", method: "POST")
-        request.httpBody = try encoder.encode(newItem)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try validate(response, data: data)
-        return try decode(HealthItem.self, from: data)
+        try await send("POST", "health", body: newItem)
     }
 
     static func updateHealth(_ item: HealthItem, values: NewHealthItem) async throws -> HealthItem {
-        var request = jsonRequest(path: "health/\(item.id)", method: "PATCH")
-        request.httpBody = try encoder.encode(values)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try validate(response, data: data)
-        return try decode(HealthItem.self, from: data)
+        try await send("PATCH", "health/\(item.id)", body: values)
     }
 
     static func deleteHealth(_ item: HealthItem) async throws {
-        let request = jsonRequest(path: "health/\(item.id)", method: "DELETE")
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try validate(response, data: data)
+        _ = try await perform("DELETE", "health/\(item.id)")
     }
 
     static func fetchCalendar(start: String, end: String) async throws -> CalendarWindowDTO {
-        var components = URLComponents(
-            url: baseURL.appendingPathComponent("calendar"),
-            resolvingAgainstBaseURL: false
-        )!
-        components.queryItems = [
+        try await get("calendar", query: [
             URLQueryItem(name: "start", value: start),
             URLQueryItem(name: "end", value: end),
-        ]
-        let (data, response) = try await URLSession.shared.data(from: components.url!)
-        try validate(response, data: data)
-        return try decode(CalendarWindowDTO.self, from: data)
+        ])
     }
 
     static func saveCalendar(_ window: CalendarWindowUpdate) async throws {
-        var request = jsonRequest(path: "calendar", method: "PUT")
-        request.httpBody = try encoder.encode(window)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try validate(response, data: data)
+        try await put("calendar", body: window)
     }
 
     static func fetchHabitStructure() async throws -> HabitStructureDTO {
-        let url = baseURL.appendingPathComponent("habits/structure")
-        let (data, response) = try await URLSession.shared.data(from: url)
-        try validate(response, data: data)
-        return try decode(HabitStructureDTO.self, from: data)
+        try await get("habits/structure")
     }
 
     static func saveHabitStructure(_ structure: HabitStructureDTO) async throws {
-        var request = jsonRequest(path: "habits/structure", method: "PUT")
-        request.httpBody = try encoder.encode(structure)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try validate(response, data: data)
+        try await put("habits/structure", body: structure)
     }
 
     static func fetchHabitDays(start: String, end: String) async throws -> HabitDaysDTO {
-        var components = URLComponents(
-            url: baseURL.appendingPathComponent("habits/days"),
-            resolvingAgainstBaseURL: false
-        )!
-        components.queryItems = [
+        try await get("habits/days", query: [
             URLQueryItem(name: "start", value: start),
             URLQueryItem(name: "end", value: end),
-        ]
-        let (data, response) = try await URLSession.shared.data(from: components.url!)
-        try validate(response, data: data)
-        return try decode(HabitDaysDTO.self, from: data)
+        ])
     }
 
     static func saveHabitDays(_ window: HabitDaysUpdate) async throws {
-        var request = jsonRequest(path: "habits/days", method: "PUT")
-        request.httpBody = try encoder.encode(window)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try validate(response, data: data)
+        try await put("habits/days", body: window)
     }
 
     static func fetchHabitCategoryStats(name: String, subcategory: String? = nil) async throws -> HabitCategoryStatsDTO {
-        var components = URLComponents(
-            url: baseURL.appendingPathComponent("habits/category-stats"),
-            resolvingAgainstBaseURL: false
-        )!
-        var queryItems = [URLQueryItem(name: "name", value: name)]
+        var query = [URLQueryItem(name: "name", value: name)]
         if let subcategory {
-            queryItems.append(URLQueryItem(name: "subcategory", value: subcategory))
+            query.append(URLQueryItem(name: "subcategory", value: subcategory))
         }
-        components.queryItems = queryItems
-        let (data, response) = try await URLSession.shared.data(from: components.url!)
-        try validate(response, data: data)
-        return try decode(HabitCategoryStatsDTO.self, from: data)
+        return try await get("habits/category-stats", query: query)
     }
 
     static func generateCombo(_ request: ComboGenerateRequest) async throws -> ComboGenerateResponse {
-        var urlRequest = jsonRequest(path: "combo/generate", method: "POST")
-        urlRequest.httpBody = try encoder.encode(request)
-        let (data, response) = try await URLSession.shared.data(for: urlRequest)
-        try validate(response, data: data)
-        return try decode(ComboGenerateResponse.self, from: data)
+        try await send("POST", "combo/generate", body: request)
     }
 
     static func editCombo(_ request: ComboEditRequest) async throws -> ComboEditResponse {
-        var urlRequest = jsonRequest(path: "combo/edit", method: "POST")
-        urlRequest.httpBody = try encoder.encode(request)
-        let (data, response) = try await URLSession.shared.data(for: urlRequest)
-        try validate(response, data: data)
-        return try decode(ComboEditResponse.self, from: data)
+        try await send("POST", "combo/edit", body: request)
     }
 
     static func lookupBarcode(_ code: String) async throws -> BarcodeLookupResult {
-        let request = jsonRequest(path: "barcode/\(code)", method: "GET")
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try validate(response, data: data)
-        return try decode(BarcodeLookupResult.self, from: data)
+        try await get("barcode/\(code)")
     }
 
     static func estimateNutrition(for items: [ComboItem]) async throws -> [NutritionResult] {
         struct InputItem: Encodable { let name: String; let quantity: String }
         struct RequestBody: Encodable { let items: [InputItem] }
-        var request = jsonRequest(path: "nutrition/estimate", method: "POST")
-        request.httpBody = try encoder.encode(
-            RequestBody(items: items.map { InputItem(name: $0.name, quantity: $0.quantity) })
-        )
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try validate(response, data: data)
-        return try decode(NutritionEstimateResponse.self, from: data).items
+        let body = RequestBody(items: items.map { InputItem(name: $0.name, quantity: $0.quantity) })
+        let response: NutritionEstimateResponse = try await send("POST", "nutrition/estimate", body: body)
+        return response.items
     }
 
     // MARK: - Helpers
@@ -389,12 +331,42 @@ struct APIService {
         return id
     }()
 
-    private static func jsonRequest(path: String, method: String) -> URLRequest {
-        var request = URLRequest(url: baseURL.appendingPathComponent(path))
+    /// Every endpoint funnels through here: builds the request (JSON headers
+    /// plus the client ID), runs it, and turns non-2xx statuses into APIError.
+    private static func perform(
+        _ method: String,
+        _ path: String,
+        query: [URLQueryItem] = [],
+        body: Data? = nil
+    ) async throws -> Data {
+        var url = baseURL.appendingPathComponent(path)
+        if !query.isEmpty {
+            var components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+            components.queryItems = query
+            url = components.url!
+        }
+        var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(clientID, forHTTPHeaderField: "X-Client-ID")
-        return request
+        request.httpBody = body
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try validate(response, data: data)
+        return data
+    }
+
+    private static func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
+        try decode(T.self, from: try await perform("GET", path, query: query))
+    }
+
+    /// Sends a JSON body and decodes the JSON reply.
+    private static func send<T: Decodable>(_ method: String, _ path: String, body: some Encodable) async throws -> T {
+        try decode(T.self, from: try await perform(method, path, body: try encoder.encode(body)))
+    }
+
+    /// PUT whose response body is ignored (the replace-style save endpoints).
+    private static func put(_ path: String, body: some Encodable) async throws {
+        _ = try await perform("PUT", path, body: try encoder.encode(body))
     }
 
     private static func validate(_ response: URLResponse, data: Data) throws {

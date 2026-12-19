@@ -233,7 +233,7 @@ struct MealSlotSheet: View {
                             .foregroundStyle(.red)
                     } else {
                         Text(attachedPhoto == nil
-                            ? "A photo, a description, or both are named and their nutrition estimated by AI. Tap the result afterwards to adjust it."
+                            ? "AI names the food and estimates its nutrition. Tap the result to adjust."
                             : "Tap the arrow to estimate from the photo. A description is optional, e.g. \u{201C}half the plate\u{201D}.")
                     }
                 }
@@ -283,7 +283,9 @@ struct MealSlotSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        // A little taller than .medium so the empty state (nutrition, the
+        // three add pills and the footer) fits without scrolling.
+        .presentationDetents([.fraction(0.6), .large])
         .photosPicker(isPresented: $showingPhotoLibrary, selection: $selectedPhoto, matching: .images)
         .fullScreenCover(isPresented: $showingCamera) {
             CameraCaptureView { data in

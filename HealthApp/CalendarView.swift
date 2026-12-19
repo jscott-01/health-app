@@ -24,6 +24,8 @@ struct CalendarView: View {
     @State var showingMonthPicker = false
     /// The week-at-a-glance foods sheet (unique names, no quantities).
     @State var showingWeekFoods = false
+    /// The edit session's instructions popover (the info button by Done).
+    @State var showingEditHelp = false
     /// The slot whose sheet is open (tapping any slot outside an edit or
     /// recording session).
     @State var viewingSlot: MealSlotKey?
@@ -219,6 +221,22 @@ struct CalendarView: View {
                             withAnimation { coordinator.isEditingCalendar.toggle() }
                         } label: {
                             Text("Edit")
+                        }
+                    }
+                }
+                // Basic instructions for the edit session, beside Done: the
+                // only spot in this mode with room to spare.
+                if coordinator.isEditingCalendar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            showingEditHelp = true
+                        } label: {
+                            Image(systemName: "info.circle")
+                        }
+                        .accessibilityLabel("How editing works")
+                        .popover(isPresented: $showingEditHelp) {
+                            editHelpPopover
+                                .presentationCompactAdaptation(.popover)
                         }
                     }
                 }

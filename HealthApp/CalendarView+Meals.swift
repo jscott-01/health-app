@@ -384,11 +384,15 @@ extension CalendarView {
                     : Color.blue
             )
             .disabled(coordinator.slotClipboard.isEmpty || coordinator.selectedSlots.isEmpty)
-            Button("Clear") {
+            Button {
                 withAnimation {
                     coordinator.clearSelectedSlots()
                 }
+            } label: {
+                Image(systemName: "trash")
+                    .font(.system(size: 16))
             }
+            .accessibilityLabel("Clear")
             .foregroundStyle(selectionHasContent ? Color.red : Color.red.opacity(0.35))
             .disabled(!selectionHasContent)
         }
@@ -507,6 +511,29 @@ extension CalendarView {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(.bar)
+    }
+
+    /// One line per edit-session control, each led by that control's icon.
+    var editHelpPopover: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            editHelpRow("checkmark.circle.fill", "Tap to select meal slots")
+            editHelpRow("doc.on.doc", "Copy")
+            editHelpRow("doc.on.clipboard", "Paste")
+            editHelpRow("trash", "Clear selected meals")
+        }
+        .padding(16)
+        .frame(width: 300, alignment: .leading)
+    }
+
+    private func editHelpRow(_ systemImage: String, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: systemImage)
+                .foregroundStyle(.secondary)
+                .frame(width: 22)
+            Text(text)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.subheadline)
     }
 
     /// The week grid: day labels pinned on the left, meal columns scrolling

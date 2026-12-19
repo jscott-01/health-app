@@ -101,8 +101,6 @@ struct HealthRow: View {
 
     private var rowContent: some View {
         VStack(alignment: .leading, spacing: 4) {
-            let itemNutrition = health.nutrition
-
             // Line 1: title · category badge · pencil (or record quantity)
             HStack {
                 Text(health.title)
@@ -144,19 +142,12 @@ struct HealthRow: View {
                 }
             }
 
-            // Line 2: nutrition (item) or ingredients (combo) · · · B L D S ★
+            // Line 2: nutrition (a combo's summed ingredients) · · · B L D S ★
             if !isDeleteMode && !isCondensed {
                 HStack(spacing: 6) {
-                    if health.category == "Item", let summary = itemNutrition.summary(netCarbsEnabled: netCarbsEnabled) {
+                    if let summary = health.previewNutrition.summary(netCarbsEnabled: netCarbsEnabled) {
                         Text(summary)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                    if health.category == "Combo" && !health.comboItems.isEmpty {
-                        Text(health.comboItems.map(\.name).joined(separator: ", "))
-                            .font(.footnote)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.tail)

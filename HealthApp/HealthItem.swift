@@ -132,6 +132,25 @@ extension HealthItem {
         let sugar = comboItems.compactMap(\.sugar).reduce(0, +)
         return (cal, fat, pro, carb, fiber, sugar)
     }
+
+    /// What a food-list row previews: an item's own nutrition, or a combo's
+    /// summed ingredients (per serving, unknown where nothing adds up, and
+    /// empty when the combo's nutrition is switched off) — the same figures
+    /// the combo's detail sheet shows.
+    var previewNutrition: Nutrition {
+        guard category == "Combo" else { return nutrition }
+        let totals = nutritionTotals
+        let shown = showNutrition
+        func known(_ value: Double) -> Double? { shown && value > 0 ? value : nil }
+        return Nutrition(
+            calories: known(totals.calories),
+            fat: known(totals.fat),
+            protein: known(totals.protein),
+            carbs: known(totals.carbs),
+            fiber: known(totals.fiber),
+            sugar: known(totals.sugar)
+        )
+    }
 }
 
 struct NewHealthItem: Codable {

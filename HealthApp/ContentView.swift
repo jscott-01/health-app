@@ -10,6 +10,7 @@ struct ContentView: View {
     @State private var activeTagFilters = Set<String>()
     @State private var showingTagFilter = false
     @State private var showingBulkTag = false
+    @State private var showingHelp = false
     @State private var searchText = ""
     @State private var isSearching = false
     @State private var isCondensed = true
@@ -159,6 +160,17 @@ struct ContentView: View {
     private var filterBar: some View {
         HStack(spacing: 8) {
             HStack(spacing: 5) {
+                // Leads the row so Clear, which appears after the star, has
+                // nothing to push aside.
+                Button {
+                    showingTagFilter = true
+                } label: {
+                    Image(systemName: activeTagFilters.isEmpty ? "tag" : "tag.fill")
+                        .foregroundStyle(activeTagFilters.isEmpty ? Color.secondary : Color.blue)
+                        .font(.system(size: 16))
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, 6)
                 ForEach(["Breakfast","Lunch","Dinner","Snack"], id: \.self) { meal in
                     Button {
                         if activeFilters.contains(meal) { activeFilters.remove(meal) }
@@ -198,15 +210,6 @@ struct ContentView: View {
                         .foregroundStyle(.blue)
                         .padding(.leading, 4)
                 }
-                Button {
-                    showingTagFilter = true
-                } label: {
-                    Image(systemName: activeTagFilters.isEmpty ? "tag" : "tag.fill")
-                        .foregroundStyle(activeTagFilters.isEmpty ? Color.secondary : Color.blue)
-                        .font(.system(size: 16))
-                }
-                .buttonStyle(.plain)
-                .padding(.leading, 10)
             }
             .disabled(isReviewingSelectedOnly)
             .opacity(isReviewingSelectedOnly ? 0.4 : 1.0)
@@ -417,6 +420,35 @@ struct ContentView: View {
                         }
                     }
                 }
+                // Basic instructions beside Edit/Cancel, for the plain list
+                // and for picking foods for meal slots.
+                if isRecordingSession || effectiveEditMode == .inactive {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            showingHelp = true
+                        } label: {
+                            Image(systemName: "info.circle")
+                        }
+                        .accessibilityLabel(isRecordingSession ? "How adding food works" : "How the food list works")
+                        .popover(isPresented: $showingHelp) {
+                            HelpPopover(rows: isRecordingSession
+                                ? [
+                                    ("hand.tap", "Tap foods to select, then Add"),
+                                    ("number", "Tap the number to change servings"),
+                                    ("info.circle", "See a food\u{2019}s details"),
+                                    ("line.3.horizontal.decrease.circle", "Show only selected foods"),
+                                ]
+                                : [
+                                    ("plus", "Add an item or combo"),
+                                    ("line.3.horizontal.decrease", "Filter by tag, meal, or favorite (\u{2605})"),
+                                    ("fork.knife", "B L D S filters: Breakfast, Lunch, Dinner, Snack"),
+                                    ("hand.tap", "Tap a food for details, pencil to edit"),
+                                    ("hand.draw", "Swipe right to add to calendar, left to delete"),
+                                ])
+                            .presentationCompactAdaptation(.popover)
+                        }
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     if effectiveEditMode == .active {
                         if isRecordingSession {
@@ -445,13 +477,19 @@ struct ContentView: View {
                             }
                         } else {
                             HStack(spacing: 12) {
-                                Button {
+                                // A word, not the tag symbol: that symbol is
+                                // the filter bar's "filter by tag" button.
+                                Button("Tag") {
                                     showingBulkTag = true
-                                } label: {
-                                    Image(systemName: "tag")
                                 }
                                 .disabled(selection.isEmpty)
+                                // Red sets it apart from Tag (the destructive
+                                // role alone doesn't colour a toolbar button).
+                                // Not .disabled, which would grey it: the
+                                // guard keeps the inactive state a faded red,
+                                // like the calendar's inactive buttons.
                                 Button(role: .destructive) {
+                                    guard !selection.isEmpty else { return }
                                     Task {
                                         await viewModel.deleteByIDs(selection)
                                         selection.removeAll()
@@ -459,8 +497,8 @@ struct ContentView: View {
                                     }
                                 } label: {
                                     Text(selection.isEmpty ? "Delete" : "Delete (\(selection.count))")
+                                        .foregroundStyle(selection.isEmpty ? Color.red.opacity(0.35) : Color.red)
                                 }
-                                .disabled(selection.isEmpty)
                             }
                         }
                     } else {
@@ -513,5 +551,35 @@ struct ContentView: View {
                 Text(viewModel.errorMessage ?? "")
             }
         }
+    }
+}
+
+/// The instructions popover behind a screen's info button: short lines, each
+/// led by an icon.
+struct HelpPopover: View {
+    let rows: [(icon: String, text: String)]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(rows.indices, id: \.self) { index in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    // Centred on the first line's capital letters rather than
+                    // sat on its baseline, where tall symbols (the tapping
+                    // hand) ride high.
+                    Image(systemName: rows[index].icon)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 22)
+                        .alignmentGuide(.firstTextBaseline) { dimensions in
+                            dimensions[VerticalAlignment.center]
+                                + UIFont.preferredFont(forTextStyle: .subheadline).capHeight / 2
+                        }
+                    Text(rows[index].text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .font(.subheadline)
+        .padding(16)
+        .frame(width: 300, alignment: .leading)
     }
 }

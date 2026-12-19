@@ -513,27 +513,22 @@ extension CalendarView {
         .background(.bar)
     }
 
-    /// One line per edit-session control, each led by that control's icon.
-    var editHelpPopover: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            editHelpRow("checkmark.circle.fill", "Tap to select meal slots")
-            editHelpRow("doc.on.doc", "Copy")
-            editHelpRow("doc.on.clipboard", "Paste")
-            editHelpRow("trash", "Clear selected meals")
-        }
-        .padding(16)
-        .frame(width: 300, alignment: .leading)
-    }
-
-    private func editHelpRow(_ systemImage: String, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: systemImage)
-                .foregroundStyle(.secondary)
-                .frame(width: 22)
-            Text(text)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .font(.subheadline)
+    /// Basic instructions for the current mode: one line per edit-session
+    /// control (each led by that control's icon), or the two ways into a
+    /// week outside it.
+    var calendarHelpPopover: some View {
+        HelpPopover(rows: coordinator.isEditingCalendar
+            ? [
+                ("hand.tap", "Tap to select meal slots, \u{201C}Add Food\u{201D} to assign from food list"),
+                ("hand.draw", "Hold and drag a meal to move or swap it"),
+                ("doc.on.doc", "Copy"),
+                ("doc.on.clipboard", "Paste"),
+                ("trash", "Clear selected meals"),
+            ]
+            : [
+                ("hand.tap", "Tap a meal slot to add or change food"),
+                ("hand.tap", "Tap Edit to select multiple slots"),
+            ])
     }
 
     /// The week grid: day labels pinned on the left, meal columns scrolling

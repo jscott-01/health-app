@@ -24,7 +24,7 @@ struct CalendarView: View {
     @State var showingMonthPicker = false
     /// The week-at-a-glance foods sheet (unique names, no quantities).
     @State var showingWeekFoods = false
-    /// The edit session's instructions popover (the info button by Done).
+    /// The instructions popover (the info button by Edit/Done).
     @State var showingEditHelp = false
     /// The slot whose sheet is open (tapping any slot outside an edit or
     /// recording session).
@@ -224,20 +224,18 @@ struct CalendarView: View {
                         }
                     }
                 }
-                // Basic instructions for the edit session, beside Done: the
-                // only spot in this mode with room to spare.
-                if coordinator.isEditingCalendar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            showingEditHelp = true
-                        } label: {
-                            Image(systemName: "info.circle")
-                        }
-                        .accessibilityLabel("How editing works")
-                        .popover(isPresented: $showingEditHelp) {
-                            editHelpPopover
-                                .presentationCompactAdaptation(.popover)
-                        }
+                // Basic instructions beside Edit/Done, the only spot in the
+                // bar with room to spare; the lines follow the current mode.
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        showingEditHelp = true
+                    } label: {
+                        Image(systemName: "info.circle")
+                    }
+                    .accessibilityLabel(coordinator.isEditingCalendar ? "How editing works" : "How the calendar works")
+                    .popover(isPresented: $showingEditHelp) {
+                        calendarHelpPopover
+                            .presentationCompactAdaptation(.popover)
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {

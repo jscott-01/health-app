@@ -26,55 +26,79 @@ final class HealthViewModel: ObservableObject {
 
     // MARK: - Undo / Redo
 
+    /// The stacks only move once the server calls succeed. On failure the
+    /// snapshot goes back where it came from, so the same undo/redo can be
+    /// retried and will pick up whatever the failed attempt left undone.
     func undo() async {
-        guard let previous = undoStack.popLast() else { return }
-        redoStack.append(healths)
-        await reconcile(to: previous)
+        guard !isReconciling, let previous = undoStack.popLast() else { return }
+        let before = healths
+        if await reconcile(to: previous, action: "undo") {
+            redoStack.append(before)
+        } else {
+            undoStack.append(previous)
+        }
         refreshUndoState()
     }
 
     func redo() async {
-        guard let next = redoStack.popLast() else { return }
-        undoStack.append(healths)
-        await reconcile(to: next)
+        guard !isReconciling, let next = redoStack.popLast() else { return }
+        let before = healths
+        if await reconcile(to: next, action: "redo") {
+            undoStack.append(before)
+        } else {
+            redoStack.append(next)
+        }
         refreshUndoState()
     }
 
+    /// True while an undo/redo is talking to the server, so a second tap
+    /// can't start an overlapping reconcile against the same list.
+    private var isReconciling = false
+
     /// Diffs the current `healths` array against `target` and makes the minimum
-    /// set of API calls to reach the target state, then updates `healths`.
-    private func reconcile(to target: [HealthItem]) async {
+    /// set of API calls to reach the target state, updating `healths` after
+    /// each call that succeeds. Stops at the first failure, reports it through
+    /// `errorMessage`, and returns false — `healths` then still matches the
+    /// server, just short of the target.
+    private func reconcile(to target: [HealthItem], action: String) async -> Bool {
+        isReconciling = true
+        defer { isReconciling = false }
+
         let currentMap = Dictionary(uniqueKeysWithValues: healths.map { ($0.id, $0) })
         let targetMap  = Dictionary(uniqueKeysWithValues: target.map  { ($0.id, $0) })
-
-        // Delete items present in current but absent from target
-        for (id, item) in currentMap where targetMap[id] == nil {
-            try? await APIService.deleteHealth(item)
-            healths.removeAll { $0.id == id }
-        }
 
         // Maps a target item's id to the id it currently has in `healths`.
         // Usually unchanged, but recreated deletes get a new id from the backend,
         // so ordering below can't just match on the target's original id.
         var targetIdToCurrentId: [Int: Int] = [:]
 
-        // Update items present in both but with different data
-        for (id, targetItem) in targetMap {
-            guard let currentItem = currentMap[id] else { continue }
-            targetIdToCurrentId[id] = id
-            guard currentItem != targetItem else { continue }
-            if let updated = try? await APIService.updateHealth(currentItem, values: NewHealthItem(targetItem)) {
+        do {
+            // Delete items present in current but absent from target
+            for (id, item) in currentMap where targetMap[id] == nil {
+                try await APIService.deleteHealth(item)
+                healths.removeAll { $0.id == id }
+            }
+
+            // Update items present in both but with different data
+            for (id, targetItem) in targetMap {
+                guard let currentItem = currentMap[id] else { continue }
+                targetIdToCurrentId[id] = id
+                guard currentItem != targetItem else { continue }
+                let updated = try await APIService.updateHealth(currentItem, values: NewHealthItem(targetItem))
                 if let idx = healths.firstIndex(where: { $0.id == id }) {
                     healths[idx] = updated
                 }
             }
-        }
 
-        // Create items present in target but absent from current, in target order
-        for targetItem in target where currentMap[targetItem.id] == nil {
-            if let created = try? await APIService.createHealth(NewHealthItem(targetItem)) {
+            // Create items present in target but absent from current, in target order
+            for targetItem in target where currentMap[targetItem.id] == nil {
+                let created = try await APIService.createHealth(NewHealthItem(targetItem))
                 healths.append(created)
                 targetIdToCurrentId[targetItem.id] = created.id
             }
+        } catch {
+            errorMessage = "Couldn't finish the \(action): \(error.localizedDescription)"
+            return false
         }
 
         // Restore the order from the target snapshot
@@ -83,15 +107,29 @@ final class HealthViewModel: ObservableObject {
         let orderedIds = Set(ordered.map(\.id))
         ordered += healths.filter { !orderedIds.contains($0.id) }
         healths = ordered
+        return true
     }
 
     // MARK: - Load
+
+    /// False until a fetch has succeeded, so a failed first load is retried
+    /// the next time a tab appears.
+    private var hasLoaded = false
+
+    /// For the tabs' `.task`: loads once, then leaves the list alone. A reload
+    /// clears the undo history, so reappearing tabs must not trigger one —
+    /// pull-to-refresh calls `loadHealth` directly when a reload is wanted.
+    func loadHealthIfNeeded() async {
+        guard !hasLoaded else { return }
+        await loadHealth()
+    }
 
     func loadHealth() async {
         isLoading = true
         errorMessage = nil
         do {
             healths = try await APIService.fetchHealth(source: "user")
+            hasLoaded = true
             undoStack.removeAll()
             redoStack.removeAll()
             refreshUndoState()

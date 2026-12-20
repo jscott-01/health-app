@@ -538,7 +538,7 @@ struct ContentView: View {
                 }
             }
             .refreshable { await viewModel.loadHealth() }
-            .task { await viewModel.loadHealth() }
+            .task { await viewModel.loadHealthIfNeeded() }
             .alert(
                 "Something went wrong",
                 isPresented: Binding(

@@ -284,11 +284,7 @@ struct CalendarView: View {
                     Task { await coordinator.flushPendingSave() }
                 }
             }
-            .task {
-                if viewModel.healths.isEmpty {
-                    await viewModel.loadHealth()
-                }
-            }
+            .task { await viewModel.loadHealthIfNeeded() }
             // Runs on first appear and again on every week change: fetches
             // the stored window around the visible week (a no-op while the
             // already-loaded buffer still covers it).

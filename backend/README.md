@@ -6,7 +6,7 @@ meal-plan calendar, and the AI-backed helpers. Backed by SQLite.
 ## Run
 
 ```bash
-cd health-app/backend
+cd backend
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt

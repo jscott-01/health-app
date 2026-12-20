@@ -1,0 +1,62 @@
+# HealthApp
+
+SwiftUI iOS app plus a FastAPI backend for tracking food items, combos (recipes), and meal planning.
+
+## Layout
+
+- `backend/`: FastAPI + SQLModel + SQLite (`health.db`).
+  - Run: `uvicorn main:app --reload --host 0.0.0.0 --port 8000`. A dev server is often already running, so check `ps aux | grep uvicorn` before starting another. With `--reload`, edits to `database.py` and `models.py` apply on save.
+  - Tests: `cd backend && .venv/bin/python -m pytest`. `tests/conftest.py` swaps `database.engine` to a temp file, and Claude is stubbed.
+- `HealthApp/` + `HealthApp.xcodeproj`: SwiftUI app targeting iOS 17, bundle ID `com.example.HealthApp`. The simulator reaches the backend at `http://127.0.0.1:8000` (see `APIService.swift`). There is no iOS test target.
+
+## Domain model
+
+A `Health` record is either an "Item" (single food, with description and nutrition) or a "Combo" (recipe, with combo_items and instructions). Both share `links` and `tags`. These are all stored as JSON columns via SQLModel `Column(JSON)`.
+
+## Gotchas
+
+### `project.pbxproj` is hand-maintained
+
+It uses deterministic fake IDs (`AAAAAAAAAAAAAAAAAAAAAA01`, `02`, ...), not Xcode-generated UUIDs. A new Swift file must be registered by hand in `PBXBuildFile`, `PBXFileReference`, the group's `children` list, and the `PBXSourcesBuildPhase` `files` list. Otherwise `xcodebuild` fails with "Cannot find 'X' in scope" even though the file exists. Grep `AAAAAAAAAAAAAAAAAAAAAA[0-9]+` to find the next free IDs.
+
+### SQLite drops timezone info
+
+The backend returns datetimes like `"2026-06-25T18:07:26.514469"` (no `Z`, 6-digit microseconds). The custom date decoder in `HealthApp/APIService.swift` appends `Z` when missing and truncates to milliseconds before parsing with `ISO8601DateFormatter`.
+
+### Migrations are ad hoc
+
+There is no migration framework. `SQLModel.metadata.create_all()` creates missing tables but not missing columns, so:
+
+- New columns are added by hand with `ALTER TABLE ... ADD COLUMN ... DEFAULT ...` inside `init_db()` in `database.py`, guarded by a `PRAGMA table_info` check.
+- Column type changes use the rebuild pattern in `_migrate_nutrition_to_real`: rename the table aside, run `create_all()`, copy rows back with values converted in Python (including values inside JSON columns), then drop the old table.
+
+### Nutrition values are numeric
+
+`float | None` in Python and `Double?` in Swift, where None/nil means unknown and is distinct from 0. Conventions to preserve:
+
+1. `NewHealthItem.encode` writes explicit JSON `null` for nil nutrition fields. PATCH uses `exclude_unset`, so omitting the key would make clearing a value impossible.
+2. Forms edit nutrition through string buffers (`ComboItemDraft` in `AddHealthView.swift`, `Nutrition.fieldValue`/`fieldText`), because text fields need in-progress text such as a trailing ".".
+3. Combo `quantity` and servings stay free-text strings by design ("1 1/2 cups"). Only the five macro fields are numeric.
+
+### Calendar persistence is windowed by design
+
+- Meal-plan state lives in the `calendarslot` and `calendarday` tables (indexed on `date`), served by `GET/PUT /calendar?start&end` with replace-range semantics.
+- The app must never load full history. `MealPlanningCoordinator` fetches only the visible week plus or minus 2 weeks.
+- `didSet` hooks on its three dictionaries debounce-save the whole window, guarded by `isApplyingRemoteData`. Saves stay disabled until a fetch succeeds, so a dead server can't cause the window to be overwritten with empty data.
+- Dates travel as `"yyyy-MM-dd"` and times as `"HH:mm"` local wall-clock strings, deliberately not datetimes, to avoid the SQLite timezone issue.
+- Undo/redo stacks clear on window refetch because snapshots reference the old window's data.
+
+### Smaller things
+
+- `CalendarView.swift` is split into a `CalendarView+Meals.swift` extension, so members they share must be internal, not private.
+- `routers/ai.py` must call `load_dotenv()` itself, because its module-level rate limits read the environment at import, before `main.py`'s call.
+- The entry form is driven by one `HealthFormDraft` plus `NutritionDraft` in `AddHealthView.swift`. `APIService` endpoints go through shared `get`/`send`/`put` helpers.
+- The Discover section and the Habits feature were removed in December 2026. Leftover `habit*` tables and 10 `source='library'` rows remain in the local `health.db`, unused.
+
+## Adding a field to `Health`
+
+1. Update `models.py`: `Health`, `HealthCreate`, `HealthUpdate`, and `HealthRead`.
+2. Add an `_ensure_*_column` migration in `database.py`.
+3. Update `HealthItem.swift` and `NewHealthItem`, including `CodingKeys` and a `decodeIfPresent` fallback in the decoder for old cached data.
+4. Update `HealthFormDraft` in `AddHealthView.swift`.
+5. If this adds a new Swift file, wire it into `project.pbxproj` by hand.

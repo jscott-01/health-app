@@ -30,13 +30,17 @@ There is no migration framework. `SQLModel.metadata.create_all()` creates missin
 - New columns are added by hand with `ALTER TABLE ... ADD COLUMN ... DEFAULT ...` inside `init_db()` in `database.py`, guarded by a `PRAGMA table_info` check.
 - Column type changes use the rebuild pattern in `_migrate_nutrition_to_real`: rename the table aside, run `create_all()`, copy rows back with values converted in Python (including values inside JSON columns), then drop the old table.
 
+### Daily DB backups
+
+`init_db()` calls `_snapshot_db()` before `create_all()` and the migrations. On the first startup of each day it copies `health.db` to `backend/backups/health-<date>.db` (git-ignored) and keeps the newest 14. Restoring is a manual file swap with the server stopped.
+
 ### Nutrition values are numeric
 
 `float | None` in Python and `Double?` in Swift, where None/nil means unknown and is distinct from 0. Conventions to preserve:
 
 1. `NewHealthItem.encode` writes explicit JSON `null` for nil nutrition fields. PATCH uses `exclude_unset`, so omitting the key would make clearing a value impossible.
 2. Forms edit nutrition through string buffers (`ComboItemDraft` in `AddHealthView.swift`, `Nutrition.fieldValue`/`fieldText`), because text fields need in-progress text such as a trailing ".".
-3. Combo `quantity` and servings stay free-text strings by design ("1 1/2 cups"). Only the five macro fields are numeric.
+3. Combo `quantity` and servings stay free-text strings by design ("1 1/2 cups"). Only the six nutrition fields (calories, fat, protein, carbs, fiber, and sugar) are numeric.
 
 ### Calendar persistence is windowed by design
 

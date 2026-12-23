@@ -57,6 +57,7 @@
 		AAAAAAAAAAAAAAAAAAAAAA64 /* HealthRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthRow.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA66 /* TagViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagViews.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA56 /* TagSelectSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagSelectSection.swift; sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAA68 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -73,6 +74,7 @@
 		AAAAAAAAAAAAAAAAAAAAAA02 = {
 			isa = PBXGroup;
 			children = (
+				AAAAAAAAAAAAAAAAAAAAAA68 /* Signing.xcconfig */,
 				AAAAAAAAAAAAAAAAAAAAAA22 /* HealthApp */,
 				AAAAAAAAAAAAAAAAAAAAAA03 /* Products */,
 			);
@@ -330,13 +332,13 @@
 		};
 		AAAAAAAAAAAAAAAAAAAAAA11 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = AAAAAAAAAAAAAAAAAAAAAA68 /* Signing.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "";
-				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = HealthApp;
@@ -362,13 +364,13 @@
 		};
 		AAAAAAAAAAAAAAAAAAAAAA12 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = AAAAAAAAAAAAAAAAAAAAAA68 /* Signing.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "";
-				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = HealthApp;

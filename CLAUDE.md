@@ -19,6 +19,10 @@ A `Health` record is either an "Item" (single food, with description and nutriti
 
 It uses deterministic fake IDs (`AAAAAAAAAAAAAAAAAAAAAA01`, `02`, ...), not Xcode-generated UUIDs. A new Swift file must be registered by hand in `PBXBuildFile`, `PBXFileReference`, the group's `children` list, and the `PBXSourcesBuildPhase` `files` list. Otherwise `xcodebuild` fails with "Cannot find 'X' in scope" even though the file exists. Grep `AAAAAAAAAAAAAAAAAAAAAA[0-9]+` to find the next free IDs.
 
+### The signing team lives outside the project file
+
+`project.pbxproj` has no `DEVELOPMENT_TEAM`. The app target's configurations are based on `Signing.xcconfig`, which optionally includes a git-ignored `Local.xcconfig` holding `DEVELOPMENT_TEAM = <id>`. The simulator needs no team. Do not pick a team in Xcode's Signing & Capabilities tab, because that writes the ID back into `project.pbxproj`.
+
 ### SQLite drops timezone info
 
 The backend returns datetimes like `"2026-06-25T18:07:26.514469"` (no `Z`, 6-digit microseconds). The custom date decoder in `HealthApp/APIService.swift` appends `Z` when missing and truncates to milliseconds before parsing with `ISO8601DateFormatter`.

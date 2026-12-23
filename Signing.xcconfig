@@ -1,0 +1,12 @@
+// Per-developer signing settings, kept out of the project file so a team ID
+// is never committed.
+//
+// The simulator needs no team. To run on a real device, create Local.xcconfig
+// next to this file (it is git-ignored) containing one line:
+//
+//   DEVELOPMENT_TEAM = YOURTEAMID
+//
+// Do not pick a team in Xcode's Signing & Capabilities tab: that writes the ID
+// into project.pbxproj and overrides this file.
+
+#include? "Local.xcconfig"

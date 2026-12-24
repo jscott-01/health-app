@@ -4,24 +4,24 @@ import Foundation
 final class HealthViewModel: ObservableObject {
     /// The food list: everything that isn't archived.
     @Published var healths: [HealthItem] = [] {
-        didSet { refreshKnownFoodIDs() }
+        didSet { refreshFoodsByID() }
     }
     /// Foods deleted while a meal still held them. Not shown in the food
-    /// list, but meals look them up through `allHealths`.
+    /// list, but meals look them up through `foodsByID`.
     @Published private(set) var archivedHealths: [HealthItem] = [] {
-        didSet { refreshKnownFoodIDs() }
+        didSet { refreshFoodsByID() }
     }
 
-    /// Ids of every food a meal slot can resolve, kept ready so the calendar
-    /// grid can check each slot with a set lookup on every redraw.
-    private(set) var knownFoodIDs: Set<Int> = []
+    /// Every food a meal slot can resolve, archived ones included, by id. Kept
+    /// ready because the calendar grid looks foods up on every redraw.
+    private(set) var foodsByID: [Int: HealthItem] = [:]
 
-    private func refreshKnownFoodIDs() {
-        knownFoodIDs = Set(healths.map(\.id)).union(archivedHealths.map(\.id))
+    /// The two lists are assigned one after the other on a reload, so an id
+    /// can briefly be in both; the food list's copy wins.
+    private func refreshFoodsByID() {
+        foodsByID = Dictionary((healths + archivedHealths).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
-    /// For resolving the food ids stored in meal slots.
-    var allHealths: [HealthItem] { healths + archivedHealths }
     @Published var isLoading = false
     @Published var errorMessage: String?
     @Published private(set) var canUndo = false
@@ -220,18 +220,6 @@ final class HealthViewModel: ObservableObject {
             undoStack.removeLast()
             refreshUndoState()
             return error.localizedDescription
-        }
-    }
-
-    func delete(at offsets: IndexSet) async {
-        snapshot()
-        let targets = offsets.map { healths[$0] }
-        for item in targets {
-            do {
-                try await remove(item)
-            } catch {
-                errorMessage = error.localizedDescription
-            }
         }
     }
 

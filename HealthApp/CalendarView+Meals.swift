@@ -143,7 +143,7 @@ extension CalendarView {
         // otherwise leave a slot claiming a meal the sheet can't list. Until
         // the food list has loaded there is nothing to check against.
         let foodCount = viewModel.hasLoaded
-            ? contents.foods.keys.filter(viewModel.knownFoodIDs.contains).count
+            ? contents.foods.keys.filter { viewModel.foodsByID[$0] != nil }.count
             : contents.foods.count
         return foodCount + contents.entries.count
     }
@@ -154,10 +154,6 @@ extension CalendarView {
         coordinator.selectedSlots.contains { !coordinator.contents(of: $0).isEmpty }
     }
 
-    var healthsByID: [Int: HealthItem] {
-        Dictionary(uniqueKeysWithValues: viewModel.allHealths.map { ($0.id, $0) })
-    }
-
     /// Unique foods assigned anywhere in the visible week: standalone items
     /// (and one-off entries) on one side, combos with their ingredient
     /// lists on the other. Case-insensitive dedup, first spelling wins,
@@ -165,7 +161,6 @@ extension CalendarView {
     /// not a grocery list.
     var weekFoodsBreakdown: (items: [String], combos: [(name: String, ingredients: [String])]) {
         let calendar = Calendar.current
-        let byID = healthsByID
         var itemsByKey: [String: String] = [:]
         var combosByKey: [String: (name: String, ingredients: [String])] = [:]
         for date in weekDates {
@@ -180,7 +175,7 @@ extension CalendarView {
                     }
                 }
                 for id in contents.foods.keys {
-                    guard let item = byID[id] else { continue }
+                    guard let item = viewModel.foodsByID[id] else { continue }
                     let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !title.isEmpty else { continue }
                     if item.comboItems.isEmpty {
@@ -290,9 +285,8 @@ extension CalendarView {
                 fiber += entry.fiber ?? 0
             }
         }
-        let byID = healthsByID
         for (id, quantity) in quantities {
-            guard let totals = byID[id]?.nutritionTotals else { continue }
+            guard let totals = viewModel.foodsByID[id]?.nutritionTotals else { continue }
             calories += totals.calories * quantity
             fat += totals.fat * quantity
             protein += totals.protein * quantity

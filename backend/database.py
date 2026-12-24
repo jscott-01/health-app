@@ -28,16 +28,19 @@ def init_db() -> None:
     # migration bug can never eat the only copy of the data.
     _snapshot_db()
     SQLModel.metadata.create_all(engine)
-    _ensure_tags_column()
-    _ensure_source_column()
-    _ensure_fiber_column()
-    # Before the rebuild below, which copies rows by column name into a
-    # table where this column is NOT NULL.
-    _ensure_archived_column()
+    # Columns added since the first release. The order matters around the
+    # nutrition rebuild: it copies rows by column name into a table where
+    # archived and position are NOT NULL, so both must exist before it runs.
+    _add_column_if_missing("health", "tags", "JSON DEFAULT '[]'")
+    _add_column_if_missing("health", "source", "TEXT DEFAULT 'user'")
+    # TEXT like the other nutrition columns were then; the rebuild converts it.
+    _add_column_if_missing("health", "fiber", "TEXT DEFAULT ''")
+    _add_column_if_missing("health", "archived", "BOOLEAN NOT NULL DEFAULT 0")
     _ensure_position_column()
     _migrate_nutrition_to_real()
-    _ensure_sugar_column()
-    _ensure_calendar_entries_column()
+    # REAL from the start, because it postdates the rebuild.
+    _add_column_if_missing("health", "sugar", "REAL")
+    _add_column_if_missing("calendarslot", "entries", "JSON DEFAULT '[]'")
     _prune_unused_archived()
 
 
@@ -131,40 +134,13 @@ def _migrate_nutrition_to_real() -> None:
         conn.commit()
 
 
-def _ensure_tags_column() -> None:
-    """Add the tags column to health.db files created before tags existed."""
+def _add_column_if_missing(table: str, column: str, definition: str) -> None:
+    """Add a column to database files created before it existed. Existing rows
+    read back as the definition's default (NULL if it has none)."""
     with engine.connect() as conn:
-        columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(health)")}
-        if "tags" not in columns:
-            conn.exec_driver_sql("ALTER TABLE health ADD COLUMN tags JSON DEFAULT '[]'")
-            conn.commit()
-
-
-def _ensure_source_column() -> None:
-    """Add the source column to health.db files created before source existed."""
-    with engine.connect() as conn:
-        columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(health)")}
-        if "source" not in columns:
-            conn.exec_driver_sql("ALTER TABLE health ADD COLUMN source TEXT DEFAULT 'user'")
-            conn.commit()
-
-
-def _ensure_fiber_column() -> None:
-    """Add the fiber column to health.db files created before fiber existed."""
-    with engine.connect() as conn:
-        columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(health)")}
-        if "fiber" not in columns:
-            conn.exec_driver_sql("ALTER TABLE health ADD COLUMN fiber TEXT DEFAULT ''")
-            conn.commit()
-
-
-def _ensure_archived_column() -> None:
-    """Add the archived flag to health.db files created before foods could
-    be archived. Existing rows read back as not archived."""
-    with engine.connect() as conn:
-        columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(health)")}
-        if "archived" not in columns:
-            conn.exec_driver_sql("ALTER TABLE health ADD COLUMN archived BOOLEAN NOT NULL DEFAULT 0")
+        columns = {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table})")}
+        if column not in columns:
+            conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
             conn.commit()
 
 
@@ -184,27 +160,6 @@ def _ensure_position_column() -> None:
                 {"position": position, "id": health_id},
             )
         conn.commit()
-
-
-def _ensure_sugar_column() -> None:
-    """Add the sugar column to health.db files created before sugar existed.
-    REAL from the start (unlike fiber's TEXT) because it postdates the
-    nutrition-to-REAL migration — which is also why it runs after it."""
-    with engine.connect() as conn:
-        columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(health)")}
-        if "sugar" not in columns:
-            conn.exec_driver_sql("ALTER TABLE health ADD COLUMN sugar REAL")
-            conn.commit()
-
-
-def _ensure_calendar_entries_column() -> None:
-    """Add the entries column to calendarslot tables created before one-off
-    meal entries existed. Existing rows read back as an empty list."""
-    with engine.connect() as conn:
-        columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(calendarslot)")}
-        if "entries" not in columns:
-            conn.exec_driver_sql("ALTER TABLE calendarslot ADD COLUMN entries JSON DEFAULT '[]'")
-            conn.commit()
 
 
 def get_session():

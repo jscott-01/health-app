@@ -31,7 +31,7 @@ The backend returns datetimes like `"2026-06-25T18:07:26.514469"` (no `Z`, 6-dig
 
 There is no migration framework. `SQLModel.metadata.create_all()` creates missing tables but not missing columns, so:
 
-- New columns are added by hand with `ALTER TABLE ... ADD COLUMN ... DEFAULT ...` inside `init_db()` in `database.py`, guarded by a `PRAGMA table_info` check.
+- New columns are added by hand with `ALTER TABLE ... ADD COLUMN ... DEFAULT ...` through `_add_column_if_missing` calls in `init_db()` in `database.py`, which check `PRAGMA table_info` first.
 - Column type changes use the rebuild pattern in `_migrate_nutrition_to_real`: rename the table aside, run `create_all()`, copy rows back with values converted in Python (including values inside JSON columns), then drop the old table.
 
 ### Daily DB backups
@@ -57,7 +57,7 @@ There is no migration framework. `SQLModel.metadata.create_all()` creates missin
 
 ### Deleting a food that meals use archives it
 
-`DELETE /health/{id}` removes a food only when no `calendarslot` row holds its id. Otherwise it sets `archived` and returns `{"archived": true}`, so past and planned meals keep the food's name and nutrition, and its id is never handed to a new food. `GET /health` still returns archived rows. `HealthViewModel` splits them into `healths` (the food list) and `archivedHealths`; anything resolving ids from meal slots must use `allHealths`. Undoing a delete restores an archived food with `PATCH {"archived": false}`, keeping its id. `init_db()` prunes archived foods that no slot holds any more; this runs at startup, not when a slot is cleared, because clearing is undoable in the app.
+`DELETE /health/{id}` removes a food only when no `calendarslot` row holds its id. Otherwise it sets `archived` and returns `{"archived": true}`, so past and planned meals keep the food's name and nutrition, and its id is never handed to a new food. `GET /health` still returns archived rows. `HealthViewModel` splits them into `healths` (the food list) and `archivedHealths`; anything resolving ids from meal slots must use `foodsByID`. Undoing a delete restores an archived food with `PATCH {"archived": false}`, keeping its id. `init_db()` prunes archived foods that no slot holds any more; this runs at startup, not when a slot is cleared, because clearing is undoable in the app.
 
 ### The food list's order is stored server-side
 
@@ -73,7 +73,7 @@ There is no migration framework. `SQLModel.metadata.create_all()` creates missin
 ## Adding a field to `Health`
 
 1. Update `models.py`: `Health`, `HealthCreate`, `HealthUpdate`, and `HealthRead`.
-2. Add an `_ensure_*_column` migration in `database.py`.
+2. Add an `_add_column_if_missing` call to `init_db()` in `database.py`.
 3. Update `HealthItem.swift` and `NewHealthItem`, including `CodingKeys` and a `decodeIfPresent` fallback in the decoder for old cached data.
 4. Update `HealthFormDraft` in `AddHealthView.swift`.
 5. If this adds a new Swift file, wire it into `project.pbxproj` by hand.

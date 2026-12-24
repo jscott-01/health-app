@@ -48,9 +48,8 @@ struct MealSlotSheet: View {
     private var trimmedDescription: String { describeText.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var foods: [(health: HealthItem, quantity: Double)] {
-        let byID = Dictionary(viewModel.allHealths.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return coordinator.contents(of: slot).foods
-            .compactMap { id, quantity in byID[id].map { (health: $0, quantity: quantity) } }
+        coordinator.contents(of: slot).foods
+            .compactMap { id, quantity in viewModel.foodsByID[id].map { (health: $0, quantity: quantity) } }
             .sorted { $0.health.title.localizedCaseInsensitiveCompare($1.health.title) == .orderedAscending }
     }
 

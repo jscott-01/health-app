@@ -241,6 +241,13 @@ struct APIService {
         try await send("PATCH", "health/\(item.id)", body: values)
     }
 
+    /// Stores the food list's order. Foods the list doesn't show (archived
+    /// ones) are left where they are.
+    static func saveHealthOrder(_ ids: [Int]) async throws {
+        struct Body: Encodable { let ids: [Int] }
+        try await put("health/order", body: Body(ids: ids))
+    }
+
     /// Returns true when the server archived the food instead of removing
     /// it, which it does for a food some meal still holds.
     static func deleteHealth(_ item: HealthItem) async throws -> Bool {

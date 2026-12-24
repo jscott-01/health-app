@@ -37,7 +37,8 @@ touch `health.db`, the network, or the Anthropic API.
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET    | `/health?source=` | List items and combos, oldest first |
+| GET    | `/health?source=` | List items and combos in their stored order (oldest first until reordered) |
+| PUT    | `/health/order` | Store the list order from `{"ids": [...]}` |
 | POST   | `/health` | Create one |
 | GET    | `/health/{id}` | Get one |
 | PATCH  | `/health/{id}` | Update; an explicit `null` clears a value, an omitted key leaves it |

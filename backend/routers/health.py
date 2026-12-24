@@ -1,5 +1,6 @@
 """CRUD for Health records (food items and combos)."""
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import func
 from sqlmodel import Session, select
 
 from database import get_session
@@ -8,6 +9,7 @@ from models import (
     Health,
     HealthCreate,
     HealthDeleteResult,
+    HealthOrder,
     HealthRead,
     HealthUpdate,
 )
@@ -17,7 +19,9 @@ router = APIRouter()
 
 @router.get("/health", response_model=list[HealthRead])
 def list_health(source: str | None = None, session: Session = Depends(get_session)):
-    query = select(Health).order_by(Health.created_at.asc())
+    # Stored list order; creation order settles ties, which arise when a
+    # reorder leaves out rows the client doesn't list (archived foods).
+    query = select(Health).order_by(Health.position.asc(), Health.created_at.asc(), Health.id.asc())
     if source is not None:
         query = query.where(Health.source == source)
     return session.exec(query).all()
@@ -26,10 +30,30 @@ def list_health(source: str | None = None, session: Session = Depends(get_sessio
 @router.post("/health", response_model=HealthRead, status_code=201)
 def create_health(payload: HealthCreate, session: Session = Depends(get_session)):
     health = Health(**payload.model_dump())
+    # New foods join the end of the list.
+    last = session.exec(select(func.max(Health.position))).one()
+    health.position = 0 if last is None else last + 1
     session.add(health)
     session.commit()
     session.refresh(health)
     return health
+
+
+@router.put("/health/order", status_code=204)
+def reorder_health(payload: HealthOrder, session: Session = Depends(get_session)):
+    """Stores the food list's order: the listed ids take positions 0, 1, 2…
+    in the order given. Rows left out (archived foods, which the client's
+    list doesn't show) keep the position they had. An id that no longer
+    exists is skipped, so a list built just before a delete still saves."""
+    if len(set(payload.ids)) != len(payload.ids):
+        raise HTTPException(status_code=400, detail="Each id may appear only once")
+    for position, health_id in enumerate(payload.ids):
+        health = session.get(Health, health_id)
+        if health is None:
+            continue
+        health.position = position
+        session.add(health)
+    session.commit()
 
 
 @router.get("/health/{health_id}", response_model=HealthRead)

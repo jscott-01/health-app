@@ -143,6 +143,14 @@ def test_upgraded_database_accepts_new_writes(db, client_factory):
         assert patched["calories"] == 150.0
 
 
+def test_upgrade_keeps_the_list_order_and_makes_it_reorderable(db, client_factory):
+    make_old_database(db)
+    with client_factory() as client:
+        assert [item["title"] for item in client.get("/health").json()] == ["Oats", "Omelette"]
+        assert client.put("/health/order", json={"ids": [2, 1]}).status_code == 204
+        assert [item["title"] for item in client.get("/health").json()] == ["Omelette", "Oats"]
+
+
 def test_init_db_is_idempotent(db, client_factory):
     make_old_database(db)
     with client_factory() as client:

@@ -58,6 +58,10 @@ There is no migration framework. `SQLModel.metadata.create_all()` creates missin
 
 `DELETE /health/{id}` removes a food only when no `calendarslot` row holds its id. Otherwise it sets `archived` and returns `{"archived": true}`, so past and planned meals keep the food's name and nutrition, and its id is never handed to a new food. `GET /health` still returns archived rows. `HealthViewModel` splits them into `healths` (the food list) and `archivedHealths`; anything resolving ids from meal slots must use `allHealths`. Undoing a delete restores an archived food with `PATCH {"archived": false}`, keeping its id. `init_db()` prunes archived foods that no slot holds any more; this runs at startup, not when a slot is cleared, because clearing is undoable in the app.
 
+### The food list's order is stored server-side
+
+`Health.position` orders `GET /health`; it is not in `HealthRead`, and the Swift models do not carry it. New foods take the next position. A drag in the Food tab sends the whole id list to `PUT /health/order`, as does undo/redo; `HealthViewModel` chains those saves so quick drags arrive in order, and reverts the list if a save fails. Reordering is only enabled while the list is unfiltered, so the ids sent are always the complete active list. Rows the client leaves out (archived foods) keep their position.
+
 ### Smaller things
 
 - `CalendarView.swift` is split into a `CalendarView+Meals.swift` extension, so members they share must be internal, not private.

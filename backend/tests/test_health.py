@@ -18,6 +18,36 @@ def test_create_applies_defaults(client):
     assert item["tags"] == []
 
 
+def titles(client):
+    return [item["title"] for item in client.get("/health").json()]
+
+
+def reorder(client, ids):
+    return client.put("/health/order", json={"ids": ids})
+
+
+def test_reorder_is_stored_and_new_foods_join_the_end(client):
+    a, b, c = (create(client, title=title) for title in "abc")
+    assert reorder(client, [c["id"], a["id"], b["id"]]).status_code == 204
+    assert titles(client) == ["c", "a", "b"]
+
+    create(client, title="d")
+    assert titles(client) == ["c", "a", "b", "d"]
+
+
+def test_reorder_leaves_unlisted_rows_and_skips_missing_ids(client):
+    a, b, c = (create(client, title=title) for title in "abc")
+    # b is left out, as an archived food would be; 9999 was never created.
+    assert reorder(client, [c["id"], 9999, a["id"]]).status_code == 204
+    assert set(titles(client)) == {"a", "b", "c"}
+    assert titles(client).index("c") < titles(client).index("a")
+
+
+def test_reorder_rejects_a_repeated_id(client):
+    a = create(client)
+    assert reorder(client, [a["id"], a["id"]]).status_code == 400
+
+
 def test_list_is_oldest_first_and_filters_by_source(client):
     create(client, title="first")
     create(client, title="library one", source="library")

@@ -82,6 +82,8 @@ final class HealthViewModel: ObservableObject {
     private func reconcile(to target: [HealthItem], action: String) async -> Bool {
         isReconciling = true
         defer { isReconciling = false }
+        // A reorder still being saved must land before this one's order.
+        await orderSave?.value
 
         let currentMap = Dictionary(uniqueKeysWithValues: healths.map { ($0.id, $0) })
         let targetMap  = Dictionary(uniqueKeysWithValues: target.map  { ($0.id, $0) })
@@ -141,7 +143,17 @@ final class HealthViewModel: ObservableObject {
         var ordered: [HealthItem] = target.compactMap { targetIdToCurrentId[$0.id].flatMap { healMap[$0] } }
         let orderedIds = Set(ordered.map(\.id))
         ordered += healths.filter { !orderedIds.contains($0.id) }
+        // The order is stored on the server too. It is saved before the list
+        // changes here, so a failure leaves the list matching the server and
+        // the same undo/redo can be retried.
+        do {
+            try await APIService.saveHealthOrder(ordered.map(\.id))
+        } catch {
+            errorMessage = "Couldn't finish the \(action): \(error.localizedDescription)"
+            return false
+        }
         healths = ordered
+        savedOrder = ordered.map(\.id)
         return true
     }
 
@@ -178,6 +190,7 @@ final class HealthViewModel: ObservableObject {
             let all = try await APIService.fetchHealth(source: "user")
             healths = all.filter { !$0.archived }
             archivedHealths = all.filter(\.archived)
+            savedOrder = healths.map(\.id)
             hasLoaded = true
             undoStack.removeAll()
             redoStack.removeAll()
@@ -239,9 +252,43 @@ final class HealthViewModel: ObservableObject {
         }
     }
 
+    /// The list order the server last accepted, to return to when saving a
+    /// new one fails.
+    private var savedOrder: [Int] = []
+    /// The reorder save in flight, if any. Saves are chained through it so
+    /// two quick drags reach the server in the order they were made.
+    private var orderSave: Task<Void, Never>?
+
     func move(from source: IndexSet, to destination: Int) {
         snapshot()
         healths.move(fromOffsets: source, toOffset: destination)
+        let previous = orderSave
+        orderSave = Task { [weak self] in
+            await previous?.value
+            await self?.saveMovedOrder()
+        }
+    }
+
+    /// Sends the current order. On failure the list goes back to the order
+    /// the server has and the drag's undo step is dropped, so the screen
+    /// never shows an order that was not stored.
+    private func saveMovedOrder() async {
+        let ids = healths.map(\.id)
+        do {
+            try await APIService.saveHealthOrder(ids)
+            savedOrder = ids
+        } catch {
+            let rank = Dictionary(uniqueKeysWithValues: savedOrder.enumerated().map { ($1, $0) })
+            // Stable sort: foods added since the last save keep their place
+            // at the end.
+            healths = healths.enumerated().sorted { a, b in
+                let ra = rank[a.element.id] ?? Int.max, rb = rank[b.element.id] ?? Int.max
+                return ra != rb ? ra < rb : a.offset < b.offset
+            }.map(\.element)
+            if !undoStack.isEmpty { undoStack.removeLast() }
+            refreshUndoState()
+            errorMessage = "Couldn't save the new order: \(error.localizedDescription)"
+        }
     }
 
     func deleteByIDs(_ ids: Set<Int>) async {

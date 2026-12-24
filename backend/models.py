@@ -50,6 +50,9 @@ class Health(HealthBase, table=True):
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc)
     )
+    # Where the food sits in the app's list. Server-side only: clients get
+    # the list already in this order and send changes to PUT /health/order.
+    position: int = 0
     combo_items: List[dict] = Field(default=[], sa_column=Column(JSON))
     instructions: List[str] = Field(default=[], sa_column=Column(JSON))
     links: List[dict] = Field(default=[], sa_column=Column(JSON))
@@ -92,6 +95,11 @@ class HealthRead(HealthBase):
     instructions: List[str] = []
     links: List[ItemLink] = []
     tags: List[str] = []
+
+
+class HealthOrder(BaseModel):
+    """Body for PUT /health/order: food ids in their new list order."""
+    ids: List[int]
 
 
 class HealthDeleteResult(BaseModel):

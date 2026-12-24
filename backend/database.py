@@ -34,6 +34,7 @@ def init_db() -> None:
     # Before the rebuild below, which copies rows by column name into a
     # table where this column is NOT NULL.
     _ensure_archived_column()
+    _ensure_position_column()
     _migrate_nutrition_to_real()
     _ensure_sugar_column()
     _ensure_calendar_entries_column()
@@ -165,6 +166,24 @@ def _ensure_archived_column() -> None:
         if "archived" not in columns:
             conn.exec_driver_sql("ALTER TABLE health ADD COLUMN archived BOOLEAN NOT NULL DEFAULT 0")
             conn.commit()
+
+
+def _ensure_position_column() -> None:
+    """Add the list-order column to health.db files created before the food
+    list's order was stored, numbering existing rows oldest first: the order
+    the list was served in until then, so nothing moves on upgrade."""
+    with engine.connect() as conn:
+        columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(health)")}
+        if "position" in columns:
+            return
+        conn.exec_driver_sql("ALTER TABLE health ADD COLUMN position INTEGER NOT NULL DEFAULT 0")
+        ids = [row[0] for row in conn.exec_driver_sql("SELECT id FROM health ORDER BY created_at, id")]
+        for position, health_id in enumerate(ids):
+            conn.execute(
+                text("UPDATE health SET position = :position WHERE id = :id"),
+                {"position": position, "id": health_id},
+            )
+        conn.commit()
 
 
 def _ensure_sugar_column() -> None:

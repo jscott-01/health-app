@@ -398,6 +398,14 @@ struct ContentView: View {
             .onChange(of: coordinator.selectedFoodIDs) { _, new in
                 if new.isEmpty { exitReviewingSelectedOnly() }
             }
+            // A tag disappears when its last food loses it or is deleted. Left
+            // in the filter it would hide every food while the filter sheet,
+            // which lists only tags in use, offered no way to untick it.
+            .onChange(of: availableTags) { _, tags in
+                activeTagFilters.formIntersection(tags)
+                savedActiveTagFilters.formIntersection(tags)
+                preRecordingTagFilters.formIntersection(tags)
+            }
             .onChange(of: isRecordingSession) { _, active in
                 if active {
                     // Snapshots whatever filtering was in place before recording

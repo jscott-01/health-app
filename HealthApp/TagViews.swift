@@ -59,7 +59,9 @@ struct TagFilterView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Apply") {
-                        onConfirm(selectedTags)
+                        // Only tags still in use: one that went away while
+                        // this sheet was open has no row left to untick.
+                        onConfirm(selectedTags.intersection(availableTags))
                         dismiss()
                     }
                 }

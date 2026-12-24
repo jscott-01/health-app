@@ -59,9 +59,8 @@ simulator and the server alongside it.
 - **Daily snapshots:** the server copies the database before running
   migrations.
 - **Single-user and local by design:** the server runs on the owner's Mac, so
-  there are no accounts, CORS is open, and schema changes are small
-  hand-written migrations that run at startup instead of a migration
-  framework.
+  there are no accounts, and schema changes are small hand-written migrations
+  that run at startup instead of a migration framework.
 
 ## Running it
 

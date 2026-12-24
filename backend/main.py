@@ -2,7 +2,6 @@ from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 
 from database import init_db
 from routers import ai, calendar, health
@@ -18,13 +17,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Health API", lifespan=lifespan)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# No CORS headers on purpose: the iOS app doesn't need them, and without them
+# browsers stop other websites from reading or changing this server's data.
 
 
 @app.get("/status")

@@ -42,7 +42,8 @@ simulator and the server alongside it.
 
 ## Stack
 
-- **App:** SwiftUI, iOS 17+, no third-party dependencies
+- **App:** SwiftUI, iOS 17+, no third-party dependencies, with XCTest unit
+  tests
 - **Server:** FastAPI, SQLModel, and SQLite, with a pytest suite
 - **AI:** the Anthropic API, called from the server and rate-limited per
   client

@@ -7,7 +7,10 @@ SwiftUI iOS app plus a FastAPI backend for tracking food items, combos (recipes)
 - `backend/`: FastAPI + SQLModel + SQLite (`health.db`).
   - Run: `uvicorn main:app --reload --host 0.0.0.0 --port 8000`. A dev server is often already running, so check `ps aux | grep uvicorn` before starting another. With `--reload`, edits to `database.py` and `models.py` apply on save.
   - Tests: `cd backend && .venv/bin/python -m pytest`. `tests/conftest.py` swaps `database.engine` to a temp file, and Claude is stubbed.
-- `HealthApp/` + `HealthApp.xcodeproj`: SwiftUI app targeting iOS 17, bundle ID `com.example.HealthApp`. The simulator reaches the backend at `http://127.0.0.1:8000` (see `APIService.swift`). There is no iOS test target.
+- `HealthApp/` + `HealthApp.xcodeproj`: SwiftUI app targeting iOS 17, bundle ID `com.example.HealthApp`. The simulator reaches the backend at `http://127.0.0.1:8000` (see `APIService.swift`).
+- `HealthAppTests/`: XCTest unit tests, run inside the app on a simulator.
+  - Run: `xcodebuild test -project HealthApp.xcodeproj -scheme HealthApp -destination 'platform=iOS Simulator,name=iPhone 17 Pro'`.
+  - Subclass `FakeServerTestCase`, which answers every request so tests never reach a real server. `HealthApp.swift` shows an empty screen during a test run for the same reason.
 
 ## Domain model
 
@@ -17,7 +20,7 @@ A `Health` record is either an "Item" (single food, with description and nutriti
 
 ### `project.pbxproj` is hand-maintained
 
-It uses deterministic fake IDs (`AAAAAAAAAAAAAAAAAAAAAA01`, `02`, ...), not Xcode-generated UUIDs. A new Swift file must be registered by hand in `PBXBuildFile`, `PBXFileReference`, the group's `children` list, and the `PBXSourcesBuildPhase` `files` list. Otherwise `xcodebuild` fails with "Cannot find 'X' in scope" even though the file exists. Grep `AAAAAAAAAAAAAAAAAAAAAA[0-9]+` to find the next free IDs.
+It uses deterministic fake IDs (`AAAAAAAAAAAAAAAAAAAAAA01`, `02`, ...), not Xcode-generated UUIDs. A new Swift file must be registered by hand in `PBXBuildFile`, `PBXFileReference`, the group's `children` list, and the `PBXSourcesBuildPhase` `files` list (each target has its own: `06` for the app, `71` for the tests). Otherwise `xcodebuild` fails with "Cannot find 'X' in scope" even though the file exists. Grep `AAAAAAAAAAAAAAAAAAAAAA[0-9]+` to find the next free IDs.
 
 ### The signing team lives outside the project file
 

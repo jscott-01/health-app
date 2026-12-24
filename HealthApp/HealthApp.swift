@@ -7,6 +7,19 @@ struct HealthApp: App {
 
     var body: some Scene {
         WindowGroup {
+            rootView
+            .environmentObject(mealPlanning)
+            .environmentObject(healthViewModel)
+        }
+    }
+
+    /// Unit tests run inside the app. The real screens would load from the
+    /// server alongside them, so a test run gets an empty one instead.
+    @ViewBuilder
+    private var rootView: some View {
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+            Color.clear
+        } else {
             TabView(selection: $mealPlanning.activeTab) {
                 CalendarView()
                     .tabItem {
@@ -24,8 +37,6 @@ struct HealthApp: App {
                     }
                     .tag(AppTab.settings)
             }
-            .environmentObject(mealPlanning)
-            .environmentObject(healthViewModel)
         }
     }
 }

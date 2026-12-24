@@ -30,7 +30,21 @@
 		AAAAAAAAAAAAAAAAAAAAAA65 /* HealthRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA64 /* HealthRow.swift */; };
 		AAAAAAAAAAAAAAAAAAAAAA67 /* TagViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA66 /* TagViews.swift */; };
 		AAAAAAAAAAAAAAAAAAAAAA57 /* TagSelectSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA56 /* TagSelectSection.swift */; };
+		AAAAAAAAAAAAAAAAAAAAAA80 /* FakeServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA79 /* FakeServer.swift */; };
+		AAAAAAAAAAAAAAAAAAAAAA82 /* CalendarLoadingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA81 /* CalendarLoadingTests.swift */; };
+		AAAAAAAAAAAAAAAAAAAAAA84 /* CalendarSlotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA83 /* CalendarSlotTests.swift */; };
+		AAAAAAAAAAAAAAAAAAAAAA86 /* HealthViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA85 /* HealthViewModelTests.swift */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		AAAAAAAAAAAAAAAAAAAAAA78 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AAAAAAAAAAAAAAAAAAAAAA01 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = AAAAAAAAAAAAAAAAAAAAAA05;
+			remoteInfo = HealthApp;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		AAAAAAAAAAAAAAAAAAAAAA04 /* HealthApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HealthApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -58,10 +72,22 @@
 		AAAAAAAAAAAAAAAAAAAAAA66 /* TagViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagViews.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA56 /* TagSelectSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagSelectSection.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA68 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAA69 /* HealthAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HealthAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		AAAAAAAAAAAAAAAAAAAAAA79 /* FakeServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FakeServer.swift; sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAA81 /* CalendarLoadingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarLoadingTests.swift; sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAA83 /* CalendarSlotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarSlotTests.swift; sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAA85 /* HealthViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthViewModelTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		AAAAAAAAAAAAAAAAAAAAAA08 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AAAAAAAAAAAAAAAAAAAAAA72 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -76,6 +102,7 @@
 			children = (
 				AAAAAAAAAAAAAAAAAAAAAA68 /* Signing.xcconfig */,
 				AAAAAAAAAAAAAAAAAAAAAA22 /* HealthApp */,
+				AAAAAAAAAAAAAAAAAAAAAA76 /* HealthAppTests */,
 				AAAAAAAAAAAAAAAAAAAAAA03 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -84,6 +111,7 @@
 			isa = PBXGroup;
 			children = (
 				AAAAAAAAAAAAAAAAAAAAAA04 /* HealthApp.app */,
+				AAAAAAAAAAAAAAAAAAAAAA69 /* HealthAppTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -118,6 +146,17 @@
 			path = HealthApp;
 			sourceTree = "<group>";
 		};
+		AAAAAAAAAAAAAAAAAAAAAA76 /* HealthAppTests */ = {
+			isa = PBXGroup;
+			children = (
+				AAAAAAAAAAAAAAAAAAAAAA79 /* FakeServer.swift */,
+				AAAAAAAAAAAAAAAAAAAAAA81 /* CalendarLoadingTests.swift */,
+				AAAAAAAAAAAAAAAAAAAAAA83 /* CalendarSlotTests.swift */,
+				AAAAAAAAAAAAAAAAAAAAAA85 /* HealthViewModelTests.swift */,
+			);
+			path = HealthAppTests;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -138,6 +177,23 @@
 			productReference = AAAAAAAAAAAAAAAAAAAAAA04 /* HealthApp.app */;
 			productType = "com.apple.product-type.application";
 		};
+		AAAAAAAAAAAAAAAAAAAAAA70 /* HealthAppTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AAAAAAAAAAAAAAAAAAAAAA73 /* Build configuration list for PBXNativeTarget "HealthAppTests" */;
+			buildPhases = (
+				AAAAAAAAAAAAAAAAAAAAAA71 /* Sources */,
+				AAAAAAAAAAAAAAAAAAAAAA72 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				AAAAAAAAAAAAAAAAAAAAAA77 /* PBXTargetDependency */,
+			);
+			name = HealthAppTests;
+			productName = HealthAppTests;
+			productReference = AAAAAAAAAAAAAAAAAAAAAA69 /* HealthAppTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -150,6 +206,10 @@
 				TargetAttributes = {
 					AAAAAAAAAAAAAAAAAAAAAA05 = {
 						CreatedOnToolsVersion = 15.0;
+					};
+					AAAAAAAAAAAAAAAAAAAAAA70 = {
+						CreatedOnToolsVersion = 15.0;
+						TestTargetID = AAAAAAAAAAAAAAAAAAAAAA05;
 					};
 				};
 			};
@@ -167,6 +227,7 @@
 			projectRoot = "";
 			targets = (
 				AAAAAAAAAAAAAAAAAAAAAA05 /* HealthApp */,
+				AAAAAAAAAAAAAAAAAAAAAA70 /* HealthAppTests */,
 			);
 		};
 /* End PBXProject section */
@@ -212,7 +273,26 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AAAAAAAAAAAAAAAAAAAAAA71 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AAAAAAAAAAAAAAAAAAAAAA80 /* FakeServer.swift in Sources */,
+				AAAAAAAAAAAAAAAAAAAAAA82 /* CalendarLoadingTests.swift in Sources */,
+				AAAAAAAAAAAAAAAAAAAAAA84 /* CalendarSlotTests.swift in Sources */,
+				AAAAAAAAAAAAAAAAAAAAAA86 /* HealthViewModelTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		AAAAAAAAAAAAAAAAAAAAAA77 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = AAAAAAAAAAAAAAAAAAAAAA05 /* HealthApp */;
+			targetProxy = AAAAAAAAAAAAAAAAAAAAAA78 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		AAAAAAAAAAAAAAAAAAAAAA09 /* Debug */ = {
@@ -394,6 +474,42 @@
 			};
 			name = Release;
 		};
+		AAAAAAAAAAAAAAAAAAAAAA74 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = AAAAAAAAAAAAAAAAAAAAAA68 /* Signing.xcconfig */;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.HealthAppTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/HealthApp.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/HealthApp";
+			};
+			name = Debug;
+		};
+		AAAAAAAAAAAAAAAAAAAAAA75 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = AAAAAAAAAAAAAAAAAAAAAA68 /* Signing.xcconfig */;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.HealthAppTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/HealthApp.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/HealthApp";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -411,6 +527,15 @@
 			buildConfigurations = (
 				AAAAAAAAAAAAAAAAAAAAAA11 /* Debug */,
 				AAAAAAAAAAAAAAAAAAAAAA12 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AAAAAAAAAAAAAAAAAAAAAA73 /* Build configuration list for PBXNativeTarget "HealthAppTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AAAAAAAAAAAAAAAAAAAAAA74 /* Debug */,
+				AAAAAAAAAAAAAAAAAAAAAA75 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

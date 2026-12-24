@@ -3,6 +3,7 @@ the network or the Anthropic API: Claude is stubbed, and the URL-safety
 cases use IP literals so no DNS lookup happens."""
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi import HTTPException
 
@@ -91,6 +92,67 @@ def test_url_safety_rejects_internal_and_non_http_targets(url):
 
 def test_url_safety_allows_public_addresses():
     ai._validate_url_safety("https://8.8.8.8/recipe")
+
+
+@pytest.mark.parametrize("addresses", [
+    ["8.8.8.8", "::1"],           # public IPv4, loopback IPv6
+    ["8.8.8.8", "10.0.0.5"],
+    ["::ffff:127.0.0.1"],
+    ["fe80::1%en0"],
+])
+def test_url_safety_checks_every_resolved_address(monkeypatch, addresses):
+    monkeypatch.setattr(
+        ai.socket, "getaddrinfo",
+        lambda *args, **kwargs: [(None, None, None, "", (a, 0)) for a in addresses],
+    )
+    with pytest.raises(HTTPException) as error:
+        ai._validate_url_safety("https://recipes.example/soup")
+    assert error.value.status_code == 400
+
+
+def redirecting_client(monkeypatch, locations):
+    """Serve redirects from a url -> location map, and a page for any other
+    url. Returns the list of urls actually requested."""
+    requested = []
+
+    def handler(request):
+        url = str(request.url)
+        requested.append(url)
+        if url in locations:
+            return httpx.Response(302, headers={"location": locations[url]})
+        return httpx.Response(200, text="<html></html>")
+
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        ai.httpx, "Client",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs),
+    )
+    monkeypatch.setattr(ai.trafilatura, "extract", lambda *args, **kwargs: "Soup recipe")
+    return requested
+
+
+def test_a_redirect_to_a_private_address_is_never_requested(monkeypatch):
+    requested = redirecting_client(
+        monkeypatch, {"https://8.8.8.8/recipe": "http://127.0.0.1:8000/health"}
+    )
+    with pytest.raises(HTTPException) as error:
+        ai._fetch_url_content("https://8.8.8.8/recipe")
+    assert error.value.status_code == 400
+    assert requested == ["https://8.8.8.8/recipe"]
+
+
+def test_public_redirects_are_followed(monkeypatch):
+    requested = redirecting_client(monkeypatch, {"https://8.8.8.8/old": "/new"})
+    assert ai._fetch_url_content("https://8.8.8.8/old") == ("Soup recipe", False)
+    assert requested == ["https://8.8.8.8/old", "https://8.8.8.8/new"]
+
+
+def test_a_redirect_loop_is_cut_off(monkeypatch):
+    requested = redirecting_client(monkeypatch, {"https://8.8.8.8/a": "https://8.8.8.8/a"})
+    with pytest.raises(HTTPException) as error:
+        ai._fetch_url_content("https://8.8.8.8/a")
+    assert error.value.status_code == 400
+    assert len(requested) == ai.MAX_REDIRECTS + 1
 
 
 @pytest.mark.parametrize("url, expected", [

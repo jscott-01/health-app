@@ -340,20 +340,49 @@ def estimate_meal(payload: MealEstimateRequest):
 # ── Combo generation ──────────────────────────────────────────────────────────
 
 def _validate_url_safety(url: str) -> None:
-    """Reject URLs that resolve to private/loopback addresses (SSRF protection)."""
-    parsed = urlparse(url)
+    """Reject URLs that resolve to private/loopback addresses (SSRF protection).
+    Every address the host resolves to is checked, IPv6 included, since the
+    HTTP client may connect to any of them."""
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid URL")
     if parsed.scheme not in ("http", "https"):
         raise HTTPException(status_code=400, detail="URL must use http or https")
     host = parsed.hostname
     if not host:
         raise HTTPException(status_code=400, detail="Invalid URL")
     try:
-        ip_str = socket.gethostbyname(host)
-        addr = ipaddress.ip_address(ip_str)
-    except socket.gaierror:
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except (socket.gaierror, UnicodeError):
         raise HTTPException(status_code=400, detail="Could not resolve host")
-    if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved or addr.is_multicast:
-        raise HTTPException(status_code=400, detail="URL resolves to a restricted address")
+    for info in infos:
+        # Drop any IPv6 zone suffix ("fe80::1%en0"), and judge an
+        # IPv4-mapped address by the IPv4 address inside it.
+        addr = ipaddress.ip_address(info[4][0].split("%")[0])
+        addr = getattr(addr, "ipv4_mapped", None) or addr
+        if (
+            addr.is_private or addr.is_loopback or addr.is_link_local
+            or addr.is_reserved or addr.is_multicast or addr.is_unspecified
+        ):
+            raise HTTPException(status_code=400, detail="URL resolves to a restricted address")
+
+
+MAX_REDIRECTS = 5
+
+
+def _get_checking_redirects(client: httpx.Client, url: str) -> httpx.Response:
+    """GET that follows redirects by hand, so every hop passes
+    `_validate_url_safety` before it is requested. Letting httpx follow them
+    would check only the first URL, and a public page could then send the
+    server to a private address."""
+    for _ in range(MAX_REDIRECTS + 1):
+        _validate_url_safety(url)
+        response = client.get(url, follow_redirects=False)
+        if response.next_request is None:
+            return response
+        url = str(response.next_request.url)
+    raise HTTPException(status_code=400, detail="URL redirects too many times")
 
 
 def _extract_recipe_jsonld(html: str) -> dict | None:
@@ -553,14 +582,12 @@ def _fetch_url_content(url: str) -> tuple[str, bool]:
             detail="Video links are supported for YouTube, TikTok, and Instagram. "
             "For other platforms, paste the recipe into the description field instead.",
         )
-    _validate_url_safety(url)
     try:
         with httpx.Client(
             timeout=10.0,
-            follow_redirects=True,
             headers={"User-Agent": "Mozilla/5.0 (compatible; HealthApp/1.0)"},
         ) as client:
-            response = client.get(url)
+            response = _get_checking_redirects(client, url)
             response.raise_for_status()
     except httpx.TimeoutException:
         raise HTTPException(status_code=400, detail="Request to URL timed out")

@@ -37,7 +37,8 @@ simulator and the server alongside it.
 - **AI recipe generation and editing:** generate from a description, a recipe
   page, a video link, or a photo; edit with a typed instruction
 - **Nutrition estimates:** calories, fat, protein, carbs, fiber, and sugar
-  for a list of ingredients
+  for an item or each ingredient of a combo, with an option to display net
+  carbs
 
 ## Stack
 

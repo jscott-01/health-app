@@ -587,17 +587,23 @@ private struct HealthItemForm: View {
 
         isEstimating = true
         defer { isEstimating = false }
-        let targets = staleIndices.map { draft.comboList.items[$0].comboItem }
+        let targets = staleIndices.map { draft.comboList.items[$0] }
         let results: [NutritionResult]
         do {
-            results = try await APIService.estimateNutrition(for: targets)
+            results = try await APIService.estimateNutrition(for: targets.map(\.comboItem))
         } catch {
             estimateError = error.localizedDescription
             return
         }
-        for (offset, result) in results.enumerated() {
-            guard offset < staleIndices.count else { break }
-            let idx = staleIndices[offset]
+        // The rows stay editable while the estimate is out, so by now they
+        // may have been deleted, reordered or changed. Each result goes to a
+        // row that still has the name and quantity it was estimated for and
+        // still needs nutrition, not to the position that row started at.
+        for (target, result) in zip(targets, results) {
+            guard let idx = draft.comboList.items.firstIndex(where: {
+                $0.pairingKey == target.pairingKey
+                    && ($0.nutrition.isEmpty || $0.nutritionKey != $0.pairingKey)
+            }) else { continue }
             draft.comboList.items[idx].macros = NutritionDraft(result.nutrition)
             draft.comboList.items[idx].nutritionKey = draft.comboList.items[idx].pairingKey
         }

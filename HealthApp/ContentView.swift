@@ -225,6 +225,9 @@ struct ContentView: View {
                     .expandedHitArea(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 5))
             }
             .buttonStyle(.plain)
+            // Without a label VoiceOver reads the symbol's own name.
+            .accessibilityLabel("Condense list")
+            .accessibilityAddTraits(isCondensed ? .isSelected : [])
             .disabled(isDeleteMode)
             .opacity(isDeleteMode ? 0.4 : 1.0)
             .animation(.default, value: isDeleteMode)

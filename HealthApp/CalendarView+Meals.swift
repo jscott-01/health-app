@@ -103,6 +103,14 @@ extension CalendarView {
                 viewingSlot = key
             }
         }
+        // The cell is drawn shapes and a count badge, which VoiceOver would
+        // otherwise skip or read as a bare number.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(date.formatted(.dateTime.weekday(.wide).month(.wide).day())), Meal \(slotIndex + 1)")
+        .accessibilityValue(slotAccessibilityValue(count: assignedCount(for: date, index: slotIndex)))
+        .accessibilityAddTraits(
+            isSlotSelected(for: date, index: slotIndex) ? [.isButton, .isSelected] : .isButton
+        )
 
         if coordinator.isEditingCalendar {
             if assignedCount(for: date, index: slotIndex) > 0 {
@@ -112,6 +120,14 @@ extension CalendarView {
             }
         } else {
             cell
+        }
+    }
+
+    func slotAccessibilityValue(count: Int) -> String {
+        switch count {
+        case 0: "Empty"
+        case 1: "1 food"
+        default: "\(count) foods"
         }
     }
 

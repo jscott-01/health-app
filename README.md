@@ -8,17 +8,15 @@ server on the same Mac.
 
 ## Screenshots
 
-All screenshots use sample data.
-
 ### Meal calendar
 
-| Week view | A meal slot | Edit mode | Adding to calendar |
+| Week view | Meal slot | Edit mode | Adding to calendar |
 | :---: | :---: | :---: | :---: |
 | <img src="docs/screenshots/calendar.png" width="180" alt="Weekly meal calendar with daily nutrition totals"> | <img src="docs/screenshots/meal-slot.png" width="180" alt="A meal slot showing its foods and nutrition"> | <img src="docs/screenshots/calendar-edit.png" width="180" alt="Calendar edit mode with three meal slots selected"> | <img src="docs/screenshots/food-picker.png" width="180" alt="Food list in selection mode with two foods picked for a meal slot"> |
 
 ### Food list
 
-| Foods and combos | Expanded | A combo |
+| Foods and combos | Expanded | Combo |
 | :---: | :---: | :---: |
 | <img src="docs/screenshots/food-list-condensed.png" width="240" alt="Condensed food list of items and combos"> | <img src="docs/screenshots/food-list.png" width="240" alt="Expanded food list with nutrition, meal badges, and favorites"> | <img src="docs/screenshots/combo.png" width="240" alt="Combo detail with nutrition, servings, and ingredients"> |
 

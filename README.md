@@ -1,6 +1,7 @@
 # HealthApp
 
 [![Backend tests](https://github.com/jscott-01/health-app/actions/workflows/tests.yml/badge.svg)](https://github.com/jscott-01/health-app/actions/workflows/tests.yml)
+[![iOS tests](https://github.com/jscott-01/health-app/actions/workflows/ios-tests.yml/badge.svg)](https://github.com/jscott-01/health-app/actions/workflows/ios-tests.yml)
 
 A personal food tracker and meal planner for iPhone, built with SwiftUI and a
 FastAPI server. Everything runs locally on a Mac: the app in the iOS

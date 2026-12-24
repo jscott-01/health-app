@@ -3,10 +3,11 @@ import XCTest
 
 @MainActor
 final class HealthViewModelTests: FakeServerTestCase {
-    private func food(_ id: Int, archived: Bool) -> String {
+    private func food(_ id: Int, archived: Bool = false, tags: String = "") -> String {
         """
         {"id": \(id), "title": "Food \(id)", "category": "Item", "breakfast": false, "lunch": false,
-         "dinner": false, "snack": false, "archived": \(archived), "created_at": "2026-06-01T08:00:00.123456"}
+         "dinner": false, "snack": false, "archived": \(archived), "tags": [\(tags)],
+         "created_at": "2026-06-01T08:00:00.123456"}
         """
     }
 
@@ -25,5 +26,79 @@ final class HealthViewModelTests: FakeServerTestCase {
         XCTAssertEqual(viewModel.foodsByID.count, 2)
         XCTAssertEqual(viewModel.foodsByID[1]?.archived, true)
         XCTAssertEqual(viewModel.foodsByID[2]?.archived, false)
+    }
+
+    // MARK: - Undo steps
+
+    /// Two loaded foods, with food 1 already tagged "fruit".
+    private func loadedViewModel() async -> HealthViewModel {
+        let viewModel = HealthViewModel()
+        FakeServer.update { $0.replies["/health"] = "[\(self.food(1, tags: "\"fruit\"")), \(self.food(2))]" }
+        await viewModel.loadHealth()
+        XCTAssertEqual(viewModel.healths.map(\.id), [1, 2])
+        return viewModel
+    }
+
+    func testFailedDeleteLeavesNothingToUndo() async {
+        let viewModel = await loadedViewModel()
+        FakeServer.update { $0.failPaths = ["/health/1", "/health/2"] }
+        await viewModel.deleteByIDs([1, 2])
+        XCTAssertEqual(viewModel.healths.map(\.id), [1, 2])
+        XCTAssertNotNil(viewModel.errorMessage)
+        XCTAssertFalse(viewModel.canUndo)
+    }
+
+    func testFailedTagChangesLeaveNothingToUndo() async {
+        let viewModel = await loadedViewModel()
+        FakeServer.update { $0.failPaths = ["/health/1", "/health/2"] }
+        await viewModel.addTags(["dairy"], toIDs: [1, 2])
+        XCTAssertFalse(viewModel.canUndo)
+        await viewModel.deleteTags(["fruit"])
+        XCTAssertFalse(viewModel.canUndo)
+        XCTAssertEqual(viewModel.healths.map(\.tags), [["fruit"], []])
+    }
+
+    /// Adding a tag the food already has changes nothing, so it must not add
+    /// an undo step or throw away what could be redone.
+    func testAddingATagAlreadyThereKeepsUndoAndRedo() async {
+        let viewModel = await loadedViewModel()
+        viewModel.move(from: IndexSet(integer: 0), to: 2)
+        await viewModel.undo()
+        XCTAssertTrue(viewModel.canRedo)
+        await viewModel.addTags(["fruit"], toIDs: [1])
+        XCTAssertFalse(viewModel.canUndo)
+        XCTAssertTrue(viewModel.canRedo)
+    }
+
+    /// When only some foods in a batch fail, one undo reverses the rest.
+    func testUndoReversesAPartlyFailedDelete() async {
+        let viewModel = await loadedViewModel()
+        FakeServer.update {
+            $0.failPaths = ["/health/1"]
+            $0.replies["/health/2"] = #"{"archived": true}"#
+        }
+        await viewModel.deleteByIDs([1, 2])
+        XCTAssertEqual(viewModel.healths.map(\.id), [1])
+        XCTAssertTrue(viewModel.canUndo)
+
+        FakeServer.update {
+            $0.failPaths = []
+            $0.replies["/health/2"] = self.food(2)
+        }
+        await viewModel.undo()
+        XCTAssertEqual(viewModel.healths.map(\.id), [1, 2])
+        XCTAssertFalse(viewModel.canUndo)
+    }
+
+    func testUndoReversesATagChange() async {
+        let viewModel = await loadedViewModel()
+        FakeServer.update { $0.replies["/health/2"] = self.food(2, tags: "\"dairy\"") }
+        await viewModel.addTags(["dairy"], toIDs: [2])
+        XCTAssertEqual(viewModel.healths[1].tags, ["dairy"])
+
+        FakeServer.update { $0.replies["/health/2"] = self.food(2) }
+        await viewModel.undo()
+        XCTAssertEqual(viewModel.healths[1].tags, [])
+        XCTAssertFalse(viewModel.canUndo)
     }
 }

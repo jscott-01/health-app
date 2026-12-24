@@ -8,7 +8,10 @@ final class FakeServer: URLProtocol {
     struct State {
         var failGets = false
         var failPuts = false
-        /// GET reply bodies by path; a calendar with nothing stored otherwise.
+        /// Requests to these paths fail, whatever their method.
+        var failPaths: Set<String> = []
+        /// Reply bodies by path, except for PUTs; a calendar with nothing
+        /// stored otherwise.
         var replies: [String: String] = [:]
         /// While set, GETs wait on it before replying.
         var gate: DispatchSemaphore?
@@ -45,7 +48,8 @@ final class FakeServer: URLProtocol {
 
         let state = Self.state
         let url = request.url!
-        let failing = method == "PUT" ? state.failPuts : state.failGets
+        let failing = state.failPaths.contains(url.path)
+            || (method == "PUT" ? state.failPuts : state.failGets)
         let reply = method == "PUT" ? "" : state.replies[url.path] ?? #"{"slots":[],"day_counts":[]}"#
         let response = HTTPURLResponse(url: url, statusCode: failing ? 500 : 200, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

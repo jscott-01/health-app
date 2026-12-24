@@ -33,7 +33,11 @@ final class HealthViewModel: ObservableObject {
     // MARK: - Snapshot helpers
 
     private func snapshot() {
-        undoStack.append(healths)
+        recordUndoStep(from: healths)
+    }
+
+    private func recordUndoStep(from before: [HealthItem]) {
+        undoStack.append(before)
         redoStack.removeAll()
         refreshUndoState()
     }
@@ -279,12 +283,19 @@ final class HealthViewModel: ObservableObject {
         }
     }
 
+    // These three change foods one request at a time. The undo step is
+    // recorded at the first change that succeeds, so when nothing changes
+    // there is no step that undoes nothing, and redo is kept.
+
     func deleteByIDs(_ ids: Set<Int>) async {
-        snapshot()
+        var recorded = false
         for id in ids {
             guard let item = healths.first(where: { $0.id == id }) else { continue }
+            let before = healths
             do {
                 try await remove(item)
+                if !recorded { recordUndoStep(from: before) }
+                recorded = true
             } catch {
                 errorMessage = error.localizedDescription
             }
@@ -293,7 +304,7 @@ final class HealthViewModel: ObservableObject {
 
     func addTags(_ tags: Set<String>, toIDs ids: Set<Int>) async {
         guard !tags.isEmpty else { return }
-        snapshot()
+        var recorded = false
         for id in ids {
             guard let item = healths.first(where: { $0.id == id }) else { continue }
             let mergedTags = Array(Set(item.tags).union(tags)).sorted()
@@ -302,6 +313,8 @@ final class HealthViewModel: ObservableObject {
             values.tags = mergedTags
             do {
                 let updated = try await APIService.updateHealth(item, values: values)
+                if !recorded { snapshot() }
+                recorded = true
                 if let index = healths.firstIndex(where: { $0.id == id }) {
                     healths[index] = updated
                 }
@@ -313,7 +326,7 @@ final class HealthViewModel: ObservableObject {
 
     func deleteTags(_ tags: Set<String>) async {
         guard !tags.isEmpty else { return }
-        snapshot()
+        var recorded = false
         for item in healths {
             let remainingTags = item.tags.filter { !tags.contains($0) }
             guard remainingTags.count != item.tags.count else { continue }
@@ -321,6 +334,8 @@ final class HealthViewModel: ObservableObject {
             values.tags = remainingTags
             do {
                 let updated = try await APIService.updateHealth(item, values: values)
+                if !recorded { snapshot() }
+                recorded = true
                 if let index = healths.firstIndex(where: { $0.id == item.id }) {
                     healths[index] = updated
                 }

@@ -65,7 +65,8 @@ simulator and the server alongside it.
 ## Running it
 
 1. Start the server by following [backend/README.md](backend/README.md). The
-   AI features need an `ANTHROPIC_API_KEY`.
+   AI features need an `ANTHROPIC_API_KEY`, set in `backend/.env` as
+   `ANTHROPIC_API_KEY=your-key`.
 2. Open `HealthApp.xcodeproj` in Xcode and run it on a simulator.
 
 ## Working on the code

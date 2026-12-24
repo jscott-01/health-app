@@ -2,9 +2,9 @@
 
 [![Tests](https://github.com/jscott-01/health-app/actions/workflows/tests.yml/badge.svg)](https://github.com/jscott-01/health-app/actions/workflows/tests.yml)
 
-A personal food and meal-planning tracker for iPhone, built with SwiftUI and a
-FastAPI server. It runs locally, with the app in the iOS simulator and the
-server on the same Mac.
+A personal food tracker and meal planner for iPhone, built with SwiftUI and a
+FastAPI server. Everything runs locally on a Mac: the app in the iOS
+simulator and the server alongside it.
 
 ## Screenshots
 
@@ -14,15 +14,15 @@ server on the same Mac.
 | :---: | :---: | :---: | :---: |
 | <img src="docs/screenshots/calendar.png" width="180" alt="Weekly meal calendar with daily nutrition totals"> | <img src="docs/screenshots/meal-slot.png" width="180" alt="A meal slot showing its foods and nutrition"> | <img src="docs/screenshots/calendar-edit.png" width="180" alt="Calendar edit mode with three meal slots selected"> | <img src="docs/screenshots/food-picker.png" width="180" alt="Food list in selection mode with two foods picked for a meal slot"> |
 
-### Food list
+### Foods
 
-| Foods and combos | Expanded | Combo |
+| Food list | Expanded view | Combo |
 | :---: | :---: | :---: |
 | <img src="docs/screenshots/food-list-condensed.png" width="240" alt="Condensed food list of items and combos"> | <img src="docs/screenshots/food-list.png" width="240" alt="Expanded food list with nutrition, meal badges, and favorites"> | <img src="docs/screenshots/combo.png" width="240" alt="Combo detail with nutrition, servings, and ingredients"> |
 
 ### Adding and editing foods
 
-| New item | New combo | Generate with AI | Editing a combo |
+| New item | New combo | Generate with AI | Edit combo |
 | :---: | :---: | :---: | :---: |
 | <img src="docs/screenshots/new-item.png" width="180" alt="New item form with a title entered and the Estimate button showing"> | <img src="docs/screenshots/new-combo.png" width="180" alt="New combo form"> | <img src="docs/screenshots/generate.png" width="180" alt="Generate with AI form filled in with a recipe description"> | <img src="docs/screenshots/combo-edit.png" width="180" alt="Combo edit form with per-ingredient nutrition"> |
 

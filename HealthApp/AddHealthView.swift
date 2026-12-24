@@ -391,6 +391,10 @@ private struct HealthItemForm: View {
                     .autocorrectionDisabled()
                 if draft.category == "Combo" {
                     Button {
+                        // Finish any open row first, so the AI works from
+                        // (and then replaces) what is on screen.
+                        draft.comboList.commitEdit()
+                        draft.instructionList.commitEdit()
                         if hasComboItems {
                             showingEdit = true
                         } else {
@@ -526,6 +530,9 @@ private struct HealthItemForm: View {
     }
 
     private func runEstimate() async {
+        // An open row would otherwise overwrite its new estimate with the
+        // values it had when it was opened.
+        draft.comboList.commitEdit()
         let staleIndices = draft.comboList.items.indices.filter { idx in
             let item = draft.comboList.items[idx]
             return item.nutrition.isEmpty || item.nutritionKey != item.pairingKey
@@ -630,7 +637,12 @@ private struct ComboItemsSection: View {
                         displayRow(at: index)
                     }
                 }
-                .onMove { list.items.move(fromOffsets: $0, toOffset: $1) }
+                .onMove {
+                    // An open edit is tracked by position: finish it before
+                    // the rows shift under it.
+                    list.commitEdit()
+                    list.items.move(fromOffsets: $0, toOffset: $1)
+                }
             } header: {
                 header
             }
@@ -765,6 +777,7 @@ private struct ComboItemsSection: View {
         .accessibilityHint("Edits this item")
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) {
+                list.commitEdit()
                 list.items.remove(at: index)
             } label: {
                 Label("Delete", systemImage: "trash")
@@ -862,6 +875,7 @@ private struct InstructionsSection: View {
                     .accessibilityHint("Edits this instruction")
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                         Button(role: .destructive) {
+                            list.commitEdit()
                             list.items.remove(at: index)
                         } label: {
                             Label("Delete", systemImage: "trash")
@@ -869,7 +883,10 @@ private struct InstructionsSection: View {
                     }
                 }
             }
-            .onMove { list.items.move(fromOffsets: $0, toOffset: $1) }
+            .onMove {
+                list.commitEdit()
+                list.items.move(fromOffsets: $0, toOffset: $1)
+            }
         }
         .environment(\.editMode, .constant(.active))
     }

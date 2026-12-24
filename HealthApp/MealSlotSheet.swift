@@ -463,8 +463,11 @@ private struct MealSlotFoodRow: View {
     /// mixed-number form ("1 1/2"), which it can't parse.
     private static func fieldText(_ value: Double) -> String {
         if value == value.rounded() { return String(Int(value)) }
+        // Only a fraction that reads back as this value: formatAsFraction
+        // snaps to the nearest common fraction and otherwise rounds to one
+        // decimal, which would show a stored 0.35 as "1/3" and 0.15 as "0.2".
         let fraction = QuantityMath.formatAsFraction(value)
-        if !fraction.contains(" ") { return fraction }
+        if !fraction.contains(" "), abs(QuantityMath.parse(fraction) - value) < 0.005 { return fraction }
         return String(format: "%g", (value * 100).rounded() / 100)
     }
 

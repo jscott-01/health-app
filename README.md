@@ -67,10 +67,14 @@ simulator and the server alongside it.
 
 1. Start the server by following [backend/README.md](backend/README.md). The
    AI features need an `ANTHROPIC_API_KEY`, set in `backend/.env` as
-   `ANTHROPIC_API_KEY=your-key`.
+   `ANTHROPIC_API_KEY=your-key`; their usage is billed to your Anthropic
+   account. Everything else works without a key.
 2. Open `HealthApp.xcodeproj` in Xcode and run it on a simulator.
 
 ## Working on the code
+
+Run the app's tests with Cmd-U in Xcode, and the server's with pytest (see
+[backend/README.md](backend/README.md#test)). Neither needs an API key.
 
 [CLAUDE.md](CLAUDE.md) covers the project layout, the domain model, the
 gotchas, and a checklist for adding a field.

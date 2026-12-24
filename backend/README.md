@@ -5,9 +5,12 @@ meal-plan calendar, and the AI-backed helpers. Backed by SQLite.
 
 ## Run
 
+Use Python 3.12, the version the tests run on. The `python3` that comes with
+macOS can be too old.
+
 ```bash
 cd backend
-python -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 uvicorn main:app --reload --host 127.0.0.1 --port 8000
@@ -19,10 +22,13 @@ uvicorn main:app --reload --host 127.0.0.1 --port 8000
 `--host 127.0.0.1` keeps the server reachable from this Mac only, which is all
 the simulator needs. To use a physical iPhone, start it with `--host 0.0.0.0`
 and set `baseURL` in `HealthApp/APIService.swift` to the Mac's LAN address.
+Installing on a real device also needs a signing team; `Signing.xcconfig` in the
+repo's root explains where to put it.
 There are no accounts, so anyone on the same network can then read and change
 the data: do that only on a network you trust.
 
-The AI endpoints need `ANTHROPIC_API_KEY` in `backend/.env`. `AI_BURST_LIMIT`
+The AI endpoints need `ANTHROPIC_API_KEY` in `backend/.env`, and their usage is
+billed to that Anthropic account. `AI_BURST_LIMIT`
 (per minute, default 10) and `AI_DAILY_LIMIT` (per UTC day, default 100) cap
 usage per client.
 
@@ -50,7 +56,7 @@ touch `health.db`, the network, or the Anthropic API.
 | PUT    | `/calendar` | Replace the `[start, end)` range with the payload's slots/day counts |
 | POST   | `/nutrition/estimate` | AI nutrition estimate for a list of ingredients |
 | POST   | `/meal/estimate` | AI name and nutrition for a one-off meal, from a description and/or photo |
-| POST   | `/combo/generate` | AI recipe from a description, URL, video or photo |
+| POST   | `/combo/generate` | AI recipe from a description, URL, video, or photo |
 | POST   | `/combo/edit` | AI edit of an existing recipe |
 
 The calendar API is deliberately windowed: the app only ever fetches and saves

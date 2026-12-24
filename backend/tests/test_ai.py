@@ -275,6 +275,19 @@ def test_estimate_rejects_off_format_replies_with_502(client, monkeypatch, reply
     assert estimate(client).status_code == 502
 
 
+@pytest.mark.parametrize("reply", [
+    [],
+    [{"name": "oats", "calories": 150}, {"name": "milk", "calories": 100}],
+])
+def test_estimate_rejects_a_reply_with_the_wrong_number_of_items(client, monkeypatch, reply):
+    """Results are matched to ingredients by position, so a short or long
+    reply would shift values onto the wrong ingredients."""
+    stub_claude(monkeypatch, reply)
+    response = estimate(client)
+    assert response.status_code == 502
+    assert response.json()["detail"] == ai.BAD_SHAPE_DETAIL
+
+
 # ── One-off meal estimation ──────────────────────────────────────────────────
 
 def test_meal_estimate_from_description(client, monkeypatch):

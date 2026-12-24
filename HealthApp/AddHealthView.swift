@@ -335,6 +335,9 @@ private struct HealthItemForm: View {
     @State private var isItemEstimating = false
     @State private var showingGenerate = false
     @State private var showingEdit = false
+    /// Why the last nutrition estimate failed, shown as an alert. Without
+    /// it a failed estimate looked the same as one still loading.
+    @State private var estimateError: String?
 
     private var hasComboItems: Bool {
         draft.comboList.items.contains(where: { !$0.name.isEmpty })
@@ -400,6 +403,14 @@ private struct HealthItemForm: View {
             ComboEditView(comboItems: draft.comboList.items.map(\.comboItem), instructions: draft.instructionList.items) { result in
                 applyComboEdit(result)
             }
+        }
+        .alert(
+            "Couldn\u{2019}t Estimate",
+            isPresented: Binding(get: { estimateError != nil }, set: { if !$0 { estimateError = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("\(estimateError ?? "") Nothing was changed.")
         }
         .onAppear {
             guard !itemNutritionKeySeeded else { return }
@@ -555,10 +566,13 @@ private struct HealthItemForm: View {
         isItemEstimating = true
         defer { isItemEstimating = false }
         let item = ComboItem(name: name)
-        guard let results = try? await APIService.estimateNutrition(for: [item]),
-              let result = results.first else { return }
-        draft.macros = NutritionDraft(result.nutrition)
-        itemNutritionKey = name
+        do {
+            guard let result = try await APIService.estimateNutrition(for: [item]).first else { return }
+            draft.macros = NutritionDraft(result.nutrition)
+            itemNutritionKey = name
+        } catch {
+            estimateError = error.localizedDescription
+        }
     }
 
     private func runEstimate() async {
@@ -574,7 +588,13 @@ private struct HealthItemForm: View {
         isEstimating = true
         defer { isEstimating = false }
         let targets = staleIndices.map { draft.comboList.items[$0].comboItem }
-        guard let results = try? await APIService.estimateNutrition(for: targets) else { return }
+        let results: [NutritionResult]
+        do {
+            results = try await APIService.estimateNutrition(for: targets)
+        } catch {
+            estimateError = error.localizedDescription
+            return
+        }
         for (offset, result) in results.enumerated() {
             guard offset < staleIndices.count else { break }
             let idx = staleIndices[offset]

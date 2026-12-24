@@ -231,8 +231,10 @@ def estimate_nutrition(payload: NutritionEstimateRequest):
     )
 
     # The app matches results to ingredients by position, so one malformed
-    # entry can't be skipped here — the whole reply is rejected instead.
-    if not isinstance(parsed, list):
+    # entry can't be skipped here — the whole reply is rejected instead. For
+    # the same reason a reply with an entry missing or added is rejected:
+    # every value after the gap would land on the wrong ingredient.
+    if not isinstance(parsed, list) or len(parsed) != len(payload.items):
         raise HTTPException(status_code=502, detail=BAD_SHAPE_DETAIL)
     results = []
     for item in parsed:

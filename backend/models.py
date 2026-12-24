@@ -39,6 +39,9 @@ class HealthBase(NutritionFields, SQLModel):
     show_quantity: bool = False
     show_nutrition: bool = False
     source: str = "user"
+    # Set instead of deleting a food that meals still reference, so those
+    # meals keep its name and nutrition. Hidden from the app's food list.
+    archived: bool = False
 
 
 class Health(HealthBase, table=True):
@@ -74,6 +77,7 @@ class HealthUpdate(NutritionFields, SQLModel):
     show_quantity: Optional[bool] = None
     show_nutrition: Optional[bool] = None
     source: Optional[str] = None
+    archived: Optional[bool] = None
     combo_items: Optional[List[ComboItem]] = None
     instructions: Optional[List[str]] = None
     links: Optional[List[ItemLink]] = None
@@ -88,6 +92,12 @@ class HealthRead(HealthBase):
     instructions: List[str] = []
     links: List[ItemLink] = []
     tags: List[str] = []
+
+
+class HealthDeleteResult(BaseModel):
+    """Response for DELETE /health/{id}: whether the record was archived
+    (still referenced by a meal) rather than removed."""
+    archived: bool
 
 
 # ── Meal-plan calendar ────────────────────────────────────────────────────────

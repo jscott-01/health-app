@@ -75,10 +75,13 @@ struct HealthItem: Identifiable, Codable, Hashable {
     var links: [ItemLink]
     var tags: [String]
     var source: String
+    /// True for a food that was deleted while a meal still held it: gone
+    /// from the food list, but kept so those meals can still show it.
+    var archived: Bool
     let createdAt: Date
 
     enum CodingKeys: String, CodingKey {
-        case id, title, category, breakfast, lunch, dinner, snack, staple, calories, fat, protein, instructions, links, tags, source
+        case id, title, category, breakfast, lunch, dinner, snack, staple, calories, fat, protein, instructions, links, tags, source, archived
         case itemDescription = "description"
         case showNutrition = "show_nutrition"
         case carbs, fiber, sugar
@@ -109,6 +112,7 @@ struct HealthItem: Identifiable, Codable, Hashable {
         links           = (try? c.decodeIfPresent([ItemLink].self,  forKey: .links))           ?? []
         tags            = (try? c.decodeIfPresent([String].self,    forKey: .tags))            ?? []
         source          = (try? c.decodeIfPresent(String.self,      forKey: .source))          ?? "user"
+        archived        = (try? c.decodeIfPresent(Bool.self,        forKey: .archived))        ?? false
         createdAt       = try c.decode(Date.self,   forKey: .createdAt)
     }
 }

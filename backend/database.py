@@ -31,9 +31,35 @@ def init_db() -> None:
     _ensure_tags_column()
     _ensure_source_column()
     _ensure_fiber_column()
+    # Before the rebuild below, which copies rows by column name into a
+    # table where this column is NOT NULL.
+    _ensure_archived_column()
     _migrate_nutrition_to_real()
     _ensure_sugar_column()
     _ensure_calendar_entries_column()
+    _prune_unused_archived()
+
+
+def _prune_unused_archived() -> None:
+    """Remove archived foods that no meal slot holds any more. A food is
+    archived instead of deleted while a meal references it; once those meals
+    are cleared it would otherwise stay hidden forever. Done at startup
+    rather than when the slot is cleared, because clearing is undoable in the
+    app and an undo would bring back a reference to a food already gone."""
+    with engine.connect() as conn:
+        archived = [row[0] for row in conn.exec_driver_sql("SELECT id FROM health WHERE archived = 1")]
+        if not archived:
+            return
+        in_use: set[str] = set()
+        for (foods,) in conn.exec_driver_sql("SELECT foods FROM calendarslot"):
+            try:
+                in_use.update(json.loads(foods or "{}"))
+            except (TypeError, ValueError):
+                continue
+        for health_id in archived:
+            if str(health_id) not in in_use:
+                conn.execute(text("DELETE FROM health WHERE id = :id"), {"id": health_id})
+        conn.commit()
 
 
 def _snapshot_db() -> None:
@@ -128,6 +154,16 @@ def _ensure_fiber_column() -> None:
         columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(health)")}
         if "fiber" not in columns:
             conn.exec_driver_sql("ALTER TABLE health ADD COLUMN fiber TEXT DEFAULT ''")
+            conn.commit()
+
+
+def _ensure_archived_column() -> None:
+    """Add the archived flag to health.db files created before foods could
+    be archived. Existing rows read back as not archived."""
+    with engine.connect() as conn:
+        columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(health)")}
+        if "archived" not in columns:
+            conn.exec_driver_sql("ALTER TABLE health ADD COLUMN archived BOOLEAN NOT NULL DEFAULT 0")
             conn.commit()
 
 

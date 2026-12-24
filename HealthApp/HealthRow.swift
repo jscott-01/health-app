@@ -8,7 +8,7 @@ struct HealthRow: View {
     let isRecording: Bool
     let isReviewingSelection: Bool
     let availableTags: [String]
-    let onRename: (NewHealthItem) async -> Void
+    let onRename: (NewHealthItem) async -> String?
 
     @EnvironmentObject private var coordinator: MealPlanningCoordinator
     @Environment(\.editMode) private var editMode
@@ -28,7 +28,7 @@ struct HealthRow: View {
     /// when only combos had the setting, kept so existing defaults survive.
     static func servingsDefaultsKey(for id: Int) -> String { "combo_servings_\(id)" }
 
-    init(health: HealthItem, isCondensed: Bool, isRecording: Bool, isReviewingSelection: Bool, availableTags: [String], onRename: @escaping (NewHealthItem) async -> Void) {
+    init(health: HealthItem, isCondensed: Bool, isRecording: Bool, isReviewingSelection: Bool, availableTags: [String], onRename: @escaping (NewHealthItem) async -> String?) {
         self.health = health
         self.isCondensed = isCondensed
         self.isRecording = isRecording

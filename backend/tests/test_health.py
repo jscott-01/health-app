@@ -96,7 +96,69 @@ def test_patch_replaces_list_columns(client):
 
 def test_delete_then_gone(client):
     item = create(client)
-    assert client.delete(f"/health/{item['id']}").status_code == 204
+    response = client.delete(f"/health/{item['id']}")
+    assert response.status_code == 200
+    assert response.json() == {"archived": False}
     assert client.get(f"/health/{item['id']}").status_code == 404
     assert client.delete(f"/health/{item['id']}").status_code == 404
     assert client.patch(f"/health/{item['id']}", json={"title": "x"}).status_code == 404
+
+
+def assign_to_meal(client, health_id):
+    response = client.put("/calendar", json={
+        "start": "2026-01-05", "end": "2026-01-12",
+        "slots": [{"date": "2026-01-05", "slot_index": 0, "foods": {str(health_id): 1.5}, "entries": []}],
+        "day_counts": [],
+    })
+    assert response.status_code == 204, response.text
+
+
+def test_delete_archives_a_food_a_meal_still_holds(client):
+    used = create(client, title="Yogurt", calories=120)
+    unused = create(client, title="Typo")
+    assign_to_meal(client, used["id"])
+
+    assert client.delete(f"/health/{used['id']}").json() == {"archived": True}
+    assert client.delete(f"/health/{unused['id']}").json() == {"archived": False}
+
+    # Still readable, flagged, with its nutrition intact; the meal is untouched.
+    kept = client.get(f"/health/{used['id']}").json()
+    assert kept["archived"] is True
+    assert kept["calories"] == 120
+    assert [item["title"] for item in client.get("/health").json()] == ["Yogurt"]
+    window = client.get("/calendar", params={"start": "2026-01-01", "end": "2026-02-01"}).json()
+    assert window["slots"][0]["foods"] == {str(used["id"]): 1.5}
+
+
+def test_archived_food_can_be_restored_and_keeps_its_id(client):
+    item = create(client)
+    assert item["archived"] is False
+    assign_to_meal(client, item["id"])
+    client.delete(f"/health/{item['id']}")
+
+    restored = client.patch(f"/health/{item['id']}", json={"archived": False}).json()
+    assert restored["id"] == item["id"]
+    assert restored["archived"] is False
+
+
+def test_patch_without_archived_leaves_the_flag_alone(client):
+    item = create(client)
+    assign_to_meal(client, item["id"])
+    client.delete(f"/health/{item['id']}")
+    assert client.patch(f"/health/{item['id']}", json={"title": "Renamed"}).json()["archived"] is True
+
+
+def test_startup_prunes_archived_foods_no_meal_holds(client):
+    import database
+
+    unused = create(client, title="Meal since cleared")
+    held = create(client, title="Still in a meal")
+    # assign_to_meal replaces the week, so after the loop only the second
+    # food is still held; both were in a meal when deleted, so both archived.
+    for item in (unused, held):
+        assign_to_meal(client, item["id"])
+        assert client.delete(f"/health/{item['id']}").json() == {"archived": True}
+
+    database.init_db()
+    assert client.get(f"/health/{unused['id']}").status_code == 404
+    assert client.get(f"/health/{held['id']}").json()["archived"] is True

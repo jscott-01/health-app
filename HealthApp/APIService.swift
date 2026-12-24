@@ -241,8 +241,18 @@ struct APIService {
         try await send("PATCH", "health/\(item.id)", body: values)
     }
 
-    static func deleteHealth(_ item: HealthItem) async throws {
-        _ = try await perform("DELETE", "health/\(item.id)")
+    /// Returns true when the server archived the food instead of removing
+    /// it, which it does for a food some meal still holds.
+    static func deleteHealth(_ item: HealthItem) async throws -> Bool {
+        struct Result: Decodable { let archived: Bool }
+        let result: Result = try decode(Result.self, from: try await perform("DELETE", "health/\(item.id)"))
+        return result.archived
+    }
+
+    /// Brings an archived food back into the food list, under the same id.
+    static func restoreHealth(id: Int) async throws -> HealthItem {
+        struct Body: Encodable { let archived = false }
+        return try await send("PATCH", "health/\(id)", body: Body())
     }
 
     static func fetchCalendar(start: String, end: String) async throws -> CalendarWindowDTO {

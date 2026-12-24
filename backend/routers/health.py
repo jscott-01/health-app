@@ -3,7 +3,14 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 
 from database import get_session
-from models import Health, HealthCreate, HealthRead, HealthUpdate
+from models import (
+    CalendarSlot,
+    Health,
+    HealthCreate,
+    HealthDeleteResult,
+    HealthRead,
+    HealthUpdate,
+)
 
 router = APIRouter()
 
@@ -50,10 +57,27 @@ def update_health(
     return health
 
 
-@router.delete("/health/{health_id}", status_code=204)
+def _is_used_in_a_meal(session: Session, health_id: int) -> bool:
+    """True when any stored meal slot, on any date, holds this food. Slots
+    keep foods as a JSON object keyed by the id as a string."""
+    key = str(health_id)
+    return any(key in (slot.foods or {}) for slot in session.exec(select(CalendarSlot)))
+
+
+@router.delete("/health/{health_id}", response_model=HealthDeleteResult)
 def delete_health(health_id: int, session: Session = Depends(get_session)):
+    """Removes a food nothing refers to. One that a meal still holds is
+    archived instead: it leaves the food list but stays readable, so past
+    and planned meals keep its name and nutrition, and its id is never
+    handed to a new food."""
     health = session.get(Health, health_id)
     if not health:
         raise HTTPException(status_code=404, detail="Health record not found")
+    if _is_used_in_a_meal(session, health_id):
+        health.archived = True
+        session.add(health)
+        session.commit()
+        return HealthDeleteResult(archived=True)
     session.delete(health)
     session.commit()
+    return HealthDeleteResult(archived=False)

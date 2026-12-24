@@ -2,7 +2,26 @@ import Foundation
 
 @MainActor
 final class HealthViewModel: ObservableObject {
-    @Published var healths: [HealthItem] = []
+    /// The food list: everything that isn't archived.
+    @Published var healths: [HealthItem] = [] {
+        didSet { refreshKnownFoodIDs() }
+    }
+    /// Foods deleted while a meal still held them. Not shown in the food
+    /// list, but meals look them up through `allHealths`.
+    @Published private(set) var archivedHealths: [HealthItem] = [] {
+        didSet { refreshKnownFoodIDs() }
+    }
+
+    /// Ids of every food a meal slot can resolve, kept ready so the calendar
+    /// grid can check each slot with a set lookup on every redraw.
+    private(set) var knownFoodIDs: Set<Int> = []
+
+    private func refreshKnownFoodIDs() {
+        knownFoodIDs = Set(healths.map(\.id)).union(archivedHealths.map(\.id))
+    }
+
+    /// For resolving the food ids stored in meal slots.
+    var allHealths: [HealthItem] { healths + archivedHealths }
     @Published var isLoading = false
     @Published var errorMessage: String?
     @Published private(set) var canUndo = false
@@ -75,8 +94,7 @@ final class HealthViewModel: ObservableObject {
         do {
             // Delete items present in current but absent from target
             for (id, item) in currentMap where targetMap[id] == nil {
-                try await APIService.deleteHealth(item)
-                healths.removeAll { $0.id == id }
+                try await remove(item)
             }
 
             // Update items present in both but with different data
@@ -92,9 +110,26 @@ final class HealthViewModel: ObservableObject {
 
             // Create items present in target but absent from current, in target order
             for targetItem in target where currentMap[targetItem.id] == nil {
-                let created = try await APIService.createHealth(NewHealthItem(targetItem))
-                healths.append(created)
-                targetIdToCurrentId[targetItem.id] = created.id
+                var restored: HealthItem?
+                if archivedHealths.contains(where: { $0.id == targetItem.id }) {
+                    // Deleted while in use, so it was only archived: bring
+                    // the same record back and its meals still point at it.
+                    do {
+                        restored = try await APIService.restoreHealth(id: targetItem.id)
+                    } catch APIError.badResponse(404, _) {
+                        // The server pruned it at a restart since (no meal
+                        // held it any more); recreate it below instead.
+                    }
+                    archivedHealths.removeAll { $0.id == targetItem.id }
+                }
+                let item: HealthItem
+                if let restored {
+                    item = restored
+                } else {
+                    item = try await APIService.createHealth(NewHealthItem(targetItem))
+                }
+                healths.append(item)
+                targetIdToCurrentId[targetItem.id] = item.id
             }
         } catch {
             errorMessage = "Couldn't finish the \(action): \(error.localizedDescription)"
@@ -114,7 +149,19 @@ final class HealthViewModel: ObservableObject {
 
     /// False until a fetch has succeeded, so a failed first load is retried
     /// the next time a tab appears.
-    private var hasLoaded = false
+    private(set) var hasLoaded = false
+
+    /// Deletes a food on the server and mirrors the outcome here. The server
+    /// archives a food that a meal still holds rather than removing it.
+    private func remove(_ item: HealthItem) async throws {
+        let archived = try await APIService.deleteHealth(item)
+        healths.removeAll { $0.id == item.id }
+        if archived {
+            var kept = item
+            kept.archived = true
+            archivedHealths.append(kept)
+        }
+    }
 
     /// For the tabs' `.task`: loads once, then leaves the list alone. A reload
     /// clears the undo history, so reappearing tabs must not trigger one —
@@ -128,7 +175,9 @@ final class HealthViewModel: ObservableObject {
         isLoading = true
         errorMessage = nil
         do {
-            healths = try await APIService.fetchHealth(source: "user")
+            let all = try await APIService.fetchHealth(source: "user")
+            healths = all.filter { !$0.archived }
+            archivedHealths = all.filter(\.archived)
             hasLoaded = true
             undoStack.removeAll()
             redoStack.removeAll()
@@ -141,19 +190,23 @@ final class HealthViewModel: ObservableObject {
 
     // MARK: - Mutations
 
-    func addHealth(_ item: NewHealthItem) async {
+    /// Returns nil on success, or the failure message. The entry form shows
+    /// that itself and stays open, so nothing typed is lost; it is not also
+    /// raised through `errorMessage`.
+    func addHealth(_ item: NewHealthItem) async -> String? {
         let trimmed = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty else { return nil }
         var newItem = item
         newItem.title = trimmed
         snapshot()
         do {
             let created = try await APIService.createHealth(newItem)
             healths.append(created)
+            return nil
         } catch {
             undoStack.removeLast()
             refreshUndoState()
-            errorMessage = error.localizedDescription
+            return error.localizedDescription
         }
     }
 
@@ -162,25 +215,27 @@ final class HealthViewModel: ObservableObject {
         let targets = offsets.map { healths[$0] }
         for item in targets {
             do {
-                try await APIService.deleteHealth(item)
-                healths.removeAll { $0.id == item.id }
+                try await remove(item)
             } catch {
                 errorMessage = error.localizedDescription
             }
         }
     }
 
-    func rename(_ item: HealthItem, values: NewHealthItem) async {
+    /// Returns nil on success, or the failure message for the entry form
+    /// to show (see `addHealth`).
+    func rename(_ item: HealthItem, values: NewHealthItem) async -> String? {
         snapshot()
         do {
             let updated = try await APIService.updateHealth(item, values: values)
             if let index = healths.firstIndex(where: { $0.id == item.id }) {
                 healths[index] = updated
             }
+            return nil
         } catch {
             undoStack.removeLast()
             refreshUndoState()
-            errorMessage = error.localizedDescription
+            return error.localizedDescription
         }
     }
 
@@ -194,8 +249,7 @@ final class HealthViewModel: ObservableObject {
         for id in ids {
             guard let item = healths.first(where: { $0.id == id }) else { continue }
             do {
-                try await APIService.deleteHealth(item)
-                healths.removeAll { $0.id == id }
+                try await remove(item)
             } catch {
                 errorMessage = error.localizedDescription
             }

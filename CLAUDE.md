@@ -54,6 +54,10 @@ There is no migration framework. `SQLModel.metadata.create_all()` creates missin
 - Dates travel as `"yyyy-MM-dd"` and times as `"HH:mm"` local wall-clock strings, deliberately not datetimes, to avoid the SQLite timezone issue.
 - Undo/redo stacks clear on window refetch because snapshots reference the old window's data.
 
+### Deleting a food that meals use archives it
+
+`DELETE /health/{id}` removes a food only when no `calendarslot` row holds its id. Otherwise it sets `archived` and returns `{"archived": true}`, so past and planned meals keep the food's name and nutrition, and its id is never handed to a new food. `GET /health` still returns archived rows. `HealthViewModel` splits them into `healths` (the food list) and `archivedHealths`; anything resolving ids from meal slots must use `allHealths`. Undoing a delete restores an archived food with `PATCH {"archived": false}`, keeping its id. `init_db()` prunes archived foods that no slot holds any more; this runs at startup, not when a slot is cleared, because clearing is undoable in the app.
+
 ### Smaller things
 
 - `CalendarView.swift` is split into a `CalendarView+Meals.swift` extension, so members they share must be internal, not private.

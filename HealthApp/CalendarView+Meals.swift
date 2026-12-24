@@ -204,7 +204,15 @@ extension CalendarView {
     /// Foods from the list plus one-off entries.
     func assignedCount(for date: Date, index: Int) -> Int {
         let key = MealSlotKey(date: Calendar.current.startOfDay(for: date), index: index)
-        return (coordinator.assignments[key]?.count ?? 0) + (coordinator.slotEntries[key]?.count ?? 0)
+        let foods = coordinator.assignments[key] ?? [:]
+        // Counts what the slot sheet can show. An id with no food behind it
+        // (one deleted outright before in-use foods were archived) would
+        // otherwise leave a slot claiming a meal the sheet can't list. Until
+        // the food list has loaded there is nothing to check against.
+        let foodCount = viewModel.hasLoaded
+            ? foods.keys.filter(viewModel.knownFoodIDs.contains).count
+            : foods.count
+        return foodCount + (coordinator.slotEntries[key]?.count ?? 0)
     }
 
     /// True once at least one selected slot actually holds something. Copy
@@ -216,7 +224,7 @@ extension CalendarView {
     }
 
     var healthsByID: [Int: HealthItem] {
-        Dictionary(uniqueKeysWithValues: viewModel.healths.map { ($0.id, $0) })
+        Dictionary(uniqueKeysWithValues: viewModel.allHealths.map { ($0.id, $0) })
     }
 
     /// Unique foods assigned anywhere in the visible week: standalone items

@@ -5,9 +5,12 @@ import SwiftUI
 struct AddHealthView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft = HealthFormDraft()
+    @State private var isSaving = false
+    @State private var saveError: String?
 
     let availableTags: [String]
-    let onAdd: (NewHealthItem) async -> Void
+    /// Returns nil once the entry is saved, or why it couldn't be.
+    let onAdd: (NewHealthItem) async -> String?
 
     var body: some View {
         NavigationStack {
@@ -21,11 +24,19 @@ struct AddHealthView: View {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Add") {
                             let item = draft.newHealthItem(title: draft.title, source: "user")
-                            Task { await onAdd(item); dismiss() }
+                            isSaving = true
+                            Task {
+                                // The form only closes once the save lands;
+                                // a failure leaves everything typed in place.
+                                saveError = await onAdd(item)
+                                isSaving = false
+                                if saveError == nil { dismiss() }
+                            }
                         }
-                        .disabled(!draft.hasTitle)
+                        .disabled(!draft.hasTitle || isSaving)
                     }
                 }
+                .saveFailureAlert($saveError)
         }
     }
 }
@@ -36,11 +47,14 @@ struct EditHealthView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft: HealthFormDraft
     private let source: String
+    @State private var isSaving = false
+    @State private var saveError: String?
 
     let availableTags: [String]
-    let onSave: (NewHealthItem) async -> Void
+    /// Returns nil once the entry is saved, or why it couldn't be.
+    let onSave: (NewHealthItem) async -> String?
 
-    init(item: HealthItem, availableTags: [String], onSave: @escaping (NewHealthItem) async -> Void) {
+    init(item: HealthItem, availableTags: [String], onSave: @escaping (NewHealthItem) async -> String?) {
         _draft = State(initialValue: HealthFormDraft(item: item))
         self.source = item.source
         self.availableTags = availableTags
@@ -59,14 +73,32 @@ struct EditHealthView: View {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Save") {
                             let values = draft.newHealthItem(title: draft.trimmedTitle, source: source)
+                            isSaving = true
                             Task {
-                                await onSave(values)
-                                dismiss()
+                                saveError = await onSave(values)
+                                isSaving = false
+                                if saveError == nil { dismiss() }
                             }
                         }
-                        .disabled(!draft.hasTitle)
+                        .disabled(!draft.hasTitle || isSaving)
                     }
                 }
+                .saveFailureAlert($saveError)
+        }
+    }
+}
+
+private extension View {
+    /// Shown over the entry form when a save fails. The form stays open
+    /// behind it, so the entry can be saved again once the server responds.
+    func saveFailureAlert(_ message: Binding<String?>) -> some View {
+        alert(
+            "Couldn\u{2019}t Save",
+            isPresented: Binding(get: { message.wrappedValue != nil }, set: { if !$0 { message.wrappedValue = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("\(message.wrappedValue ?? "") Your entry is still here. Try again once the server is reachable.")
         }
     }
 }

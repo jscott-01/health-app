@@ -42,6 +42,35 @@ def test_compute_net_carbs(carbs, fiber, expected):
     assert ai._compute_net_carbs(carbs, fiber) == expected
 
 
+def fake_anthropic(monkeypatch, text, stop_reason):
+    """Stand in for the Anthropic client, one level below the `_ask_claude`
+    stub the endpoint tests use, and record what it was asked for."""
+    seen = {}
+
+    def create(**kwargs):
+        seen.update(kwargs)
+        return SimpleNamespace(content=[SimpleNamespace(text=text)], stop_reason=stop_reason)
+
+    client = SimpleNamespace(messages=SimpleNamespace(create=create))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setattr(ai.anthropic, "Anthropic", lambda api_key: client)
+    return seen
+
+
+def test_a_reply_cut_off_at_the_token_cap_says_so(monkeypatch):
+    fake_anthropic(monkeypatch, '{"title": "Soup", "instructions": ["Chop', "max_tokens")
+    with pytest.raises(HTTPException) as error:
+        ai._ask_claude(ai.MODEL_FAST, "a very long recipe")
+    assert error.value.status_code == 502
+    assert error.value.detail == ai.TRUNCATED_DETAIL
+
+
+def test_a_complete_reply_is_parsed(monkeypatch):
+    seen = fake_anthropic(monkeypatch, '{"title": "Soup"}', "end_turn")
+    assert ai._ask_claude(ai.MODEL_FAST, "soup") == {"title": "Soup"}
+    assert seen["max_tokens"] == ai.MAX_REPLY_TOKENS
+
+
 # ── URL handling ─────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("url", [

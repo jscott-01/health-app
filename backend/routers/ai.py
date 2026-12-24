@@ -129,6 +129,15 @@ def _parse_ai_json(message) -> dict | list:
         raise HTTPException(status_code=502, detail="AI returned an unparseable response")
 
 
+# Enough for a large recipe: one with 54 ingredients and 46 steps came to
+# roughly 2,000 to 2,600 tokens, so only an unusually long reply is cut off.
+MAX_REPLY_TOKENS = 2048
+TRUNCATED_DETAIL = (
+    "The AI's reply was too long and got cut off. Try a shorter recipe, or "
+    "ask for less in one request."
+)
+
+
 def _ask_claude(model: str, content, system: str | None = None) -> dict | list:
     """Send a single user message to Claude and parse its JSON reply.
     API failures are mapped to friendly HTTP errors (most specific first —
@@ -144,7 +153,7 @@ def _ask_claude(model: str, content, system: str | None = None) -> dict | list:
     try:
         message = client.messages.create(
             model=model,
-            max_tokens=2048,
+            max_tokens=MAX_REPLY_TOKENS,
             messages=[{"role": "user", "content": content}],
             **kwargs,
         )
@@ -173,6 +182,10 @@ def _ask_claude(model: str, content, system: str | None = None) -> dict | list:
             status_code=502,
             detail="Couldn't reach the AI service. Check the server's internet connection.",
         )
+    # A reply that hit the cap is JSON cut off mid-way. Say so, instead of
+    # letting it fail to parse and read as a garbled response.
+    if getattr(message, "stop_reason", None) == "max_tokens":
+        raise HTTPException(status_code=502, detail=TRUNCATED_DETAIL)
     return _parse_ai_json(message)
 
 

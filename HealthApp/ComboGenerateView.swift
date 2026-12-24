@@ -78,6 +78,11 @@ struct ComboGenerateView: View {
                             }
                         }
                     }
+                    // Borderless keeps each button its own tap target. With
+                    // the default style a form row fires every button in it
+                    // at once, and the picker and the camera cancelled each
+                    // other out, so neither opened.
+                    .buttonStyle(.borderless)
                     .padding(.horizontal, 8)
                     if imageData != nil {
                         HStack {

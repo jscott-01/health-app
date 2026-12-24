@@ -18,6 +18,13 @@ extension CalendarView {
         }
     }
 
+    /// Foods and one-off entries held by the last meal column across the
+    /// visible week: what removing that column would clear.
+    var lastColumnMealCount: Int {
+        let index = mealColumnCount - 1
+        return weekDates.reduce(0) { $0 + assignedCount(for: $1, index: index) }
+    }
+
     func removeSlotForAllDays() {
         guard mealColumnCount > 1 else { return }
         coordinator.snapshotCalendarState()
@@ -27,6 +34,9 @@ extension CalendarView {
             coordinator.slotCounts[key, default: 4] -= 1
             coordinator.selectedSlots.remove(MealSlotKey(date: key, index: removedIndex))
             coordinator.assignments.removeValue(forKey: MealSlotKey(date: key, index: removedIndex))
+            // One-off entries too, or they stay saved out of sight and
+            // come back when the column is re-added.
+            coordinator.slotEntries.removeValue(forKey: MealSlotKey(date: key, index: removedIndex))
         }
     }
 
@@ -456,15 +466,40 @@ extension CalendarView {
                 }
             }
             if coordinator.isEditingCalendar {
-                HStack(spacing: 18) {
+                // The two icons sit close together and do opposite things,
+                // so each gets a hit area wider than its glyph; the areas
+                // touch, which keeps the icons where plain spacing put them.
+                HStack(spacing: 0) {
                     if mealColumnCount > 1 {
                         Button {
-                            removeSlotForAllDays()
+                            // An empty column goes at once; one holding
+                            // meals asks first.
+                            if lastColumnMealCount > 0 {
+                                confirmingColumnRemoval = true
+                            } else {
+                                removeSlotForAllDays()
+                            }
                         } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .foregroundStyle(.red)
+                                .frame(width: 38, height: headerRowHeight)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Remove meal column")
+                        .confirmationDialog(
+                            "Remove Meal \(mealColumnCount)?",
+                            isPresented: $confirmingColumnRemoval,
+                            titleVisibility: .visible
+                        ) {
+                            Button("Remove Column", role: .destructive) {
+                                removeSlotForAllDays()
+                            }
+                            Button("Cancel", role: .cancel) {}
+                        } message: {
+                            let count = lastColumnMealCount
+                            Text("\(count) \(count == 1 ? "meal" : "meals") this week will be cleared.")
+                        }
                     }
                     if mealColumnCount < CalendarView.maxMealColumns {
                         Button {
@@ -472,12 +507,13 @@ extension CalendarView {
                         } label: {
                             Image(systemName: "plus.circle.fill")
                                 .foregroundStyle(.blue)
+                                .frame(width: 38, height: headerRowHeight)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Add meal column")
                     }
                 }
-                .padding(.leading, 8)
-                .padding(.trailing, 8)
                 .frame(alignment: .leading)
                 .transition(.opacity)
             }

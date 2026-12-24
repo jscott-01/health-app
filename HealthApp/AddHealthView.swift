@@ -164,6 +164,36 @@ private struct ComboItemDraft: Hashable {
     }
 }
 
+// Committing an inline edit lives on the list itself so the rows and the
+// save path share it: an edit still open when the form is saved is kept,
+// not dropped.
+private extension DraftList where Item == ComboItemDraft {
+    mutating func commitEdit() {
+        guard let index = editingIndex else { return }
+        editingIndex = nil
+        guard items.indices.contains(index) else { return }
+        var draft = draftItem.trimmed()
+        guard !draft.name.isEmpty else { return }
+        // Only treat nutrition as freshly confirmed if the name/quantity pairing didn't
+        // change in this edit — otherwise carry the old (now-stale) key so Estimate re-checks it.
+        let previous = items[index]
+        draft.nutritionKey = previous.pairingKey == draft.pairingKey
+            ? (draft.nutrition.isEmpty ? "" : draft.pairingKey)
+            : previous.nutritionKey
+        items[index] = draft
+    }
+}
+
+private extension DraftList where Item == String {
+    mutating func commitEdit() {
+        guard let index = editingIndex else { return }
+        editingIndex = nil
+        guard items.indices.contains(index) else { return }
+        let text = draftItem.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty { items[index] = text }
+    }
+}
+
 /// Everything the entry form edits, as one value: the add and edit screens
 /// each hold a single draft and hand the form a single binding. A new
 /// `Health` field is added here (stored property, `init(item:)`,
@@ -232,6 +262,12 @@ private struct HealthFormDraft {
         let isItem = category == "Item"
         let isCombo = category == "Combo"
         let n = macros.nutrition
+        // Include a row edit that is still open rather than saving the
+        // text it had before.
+        var comboList = comboList
+        comboList.commitEdit()
+        var instructionList = instructionList
+        instructionList.commitEdit()
         return NewHealthItem(
             title: title,
             category: category,
@@ -674,11 +710,13 @@ private struct ComboItemsSection: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .multilineTextAlignment(.leading)
+                    .onSubmit { commitEdit(at: index) }
                 Spacer()
                 Button { commitEdit(at: index) } label: {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(.blue)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Done")
             }
             if showNutrition {
                 NutritionFieldGrid(values: $list.draftItem.macros)
@@ -712,16 +750,6 @@ private struct ComboItemsSection: View {
                     Text(item.quantity)
                         .foregroundStyle(.secondary)
                 }
-                Button {
-                    list.draftItem = item
-                    list.editingIndex = index
-                    focusedIndex = index
-                } label: {
-                    Image(systemName: "pencil")
-                        .font(.system(size: 17))
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
             }
             if showNutrition,
                let summary = item.nutrition.summary(labels: ["Cal:", "Fat:", "Pro:", "Carb:", "Fiber:", "Sugar:"], separator: "  ", netCarbsEnabled: netCarbsEnabled) {
@@ -730,6 +758,11 @@ private struct ComboItemsSection: View {
                     .foregroundStyle(.secondary)
             }
         }
+        // A tap anywhere on the row starts an edit.
+        .contentShape(Rectangle())
+        .onTapGesture { beginEdit(at: index) }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Edits this item")
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) {
                 list.items.remove(at: index)
@@ -747,18 +780,18 @@ private struct ComboItemsSection: View {
         list.newItem = ComboItemDraft()
     }
 
+    private func beginEdit(at index: Int) {
+        // Keep an edit already in progress on another row rather than
+        // discarding it when this one opens.
+        if let current = list.editingIndex, current != index { commitEdit(at: current) }
+        list.draftItem = list.items[index]
+        list.editingIndex = index
+        focusedIndex = index
+    }
+
     private func commitEdit(at index: Int) {
-        var draft = list.draftItem.trimmed()
-        if !draft.name.isEmpty {
-            // Only treat nutrition as freshly confirmed if the name/quantity pairing didn't
-            // change in this edit — otherwise carry the old (now-stale) key so Estimate re-checks it.
-            let previous = list.items[index]
-            draft.nutritionKey = previous.pairingKey == draft.pairingKey
-                ? (draft.nutrition.isEmpty ? "" : draft.pairingKey)
-                : previous.nutritionKey
-            list.items[index] = draft
-        }
-        list.editingIndex = nil
+        guard list.editingIndex == index else { return }
+        list.commitEdit()
     }
 }
 
@@ -796,32 +829,37 @@ private struct InstructionsSection: View {
             ForEach(list.items.indices, id: \.self) { index in
                 if list.editingIndex == index {
                     HStack {
-                        TextField("", text: $list.draftItem)
+                        // Vertical axis so a long step wraps as it does
+                        // when displayed, instead of scrolling sideways.
+                        TextField("", text: $list.draftItem, axis: .vertical)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .focused($focusedIndex, equals: index)
                             .onSubmit { commitEdit(at: index) }
+                            // A wrapping field can take Return as a line
+                            // break; a step is one paragraph, so Return
+                            // commits here as well.
+                            .onChange(of: list.draftItem) { _, new in
+                                guard list.editingIndex == index, new.contains("\n") else { return }
+                                list.draftItem = new.replacingOccurrences(of: "\n", with: " ")
+                                commitEdit(at: index)
+                            }
                         Spacer()
                         Button { commitEdit(at: index) } label: {
                             Image(systemName: "checkmark.circle.fill").foregroundStyle(.blue)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Done")
                     }
                 } else {
                     HStack {
                         Text(list.items[index])
                         Spacer()
-                        Button {
-                            list.draftItem = list.items[index]
-                            list.editingIndex = index
-                            focusedIndex = index
-                        } label: {
-                            Image(systemName: "pencil")
-                                .font(.system(size: 17))
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
                     }
+                    .contentShape(Rectangle())
+                    .onTapGesture { beginEdit(at: index) }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityHint("Edits this instruction")
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                         Button(role: .destructive) {
                             list.items.remove(at: index)
@@ -843,9 +881,17 @@ private struct InstructionsSection: View {
         list.newItem = ""
     }
 
+    private func beginEdit(at index: Int) {
+        // Keep an edit already in progress on another row rather than
+        // discarding it when this one opens.
+        if let current = list.editingIndex, current != index { commitEdit(at: current) }
+        list.draftItem = list.items[index]
+        list.editingIndex = index
+        focusedIndex = index
+    }
+
     private func commitEdit(at index: Int) {
-        let t = list.draftItem.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !t.isEmpty { list.items[index] = t }
-        list.editingIndex = nil
+        guard list.editingIndex == index else { return }
+        list.commitEdit()
     }
 }

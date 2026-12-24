@@ -168,6 +168,7 @@ struct ContentView: View {
                     Image(systemName: activeTagFilters.isEmpty ? "tag" : "tag.fill")
                         .foregroundStyle(activeTagFilters.isEmpty ? Color.secondary : Color.blue)
                         .font(.system(size: 16))
+                        .expandedHitArea(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 5))
                 }
                 .buttonStyle(.plain)
                 .padding(.trailing, 6)
@@ -221,6 +222,7 @@ struct ContentView: View {
                 Image(systemName: "rectangle.compress.vertical")
                     .foregroundStyle(isCondensed ? Color.blue : Color.secondary)
                     .font(.system(size: 16))
+                    .expandedHitArea(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 5))
             }
             .buttonStyle(.plain)
             .disabled(isDeleteMode)
@@ -244,6 +246,7 @@ struct ContentView: View {
                     Image(systemName: "textformat.abc")
                         .foregroundStyle(isAlphabetical ? Color.blue : Color.secondary)
                         .font(.system(size: 16))
+                        .expandedHitArea(EdgeInsets(top: 10, leading: 5, bottom: 10, trailing: 5))
                 }
                 .buttonStyle(.plain)
                 .padding(.trailing, 2)
@@ -581,5 +584,18 @@ struct HelpPopover: View {
         .font(.subheadline)
         .padding(16)
         .frame(width: 300, alignment: .leading)
+    }
+}
+
+extension View {
+    /// Makes a small glyph easier to hit without moving anything: the tap
+    /// area grows by `insets` while the layout size stays the glyph's own.
+    /// Keep the insets under half the gap to a neighbouring control so the
+    /// two areas don't overlap.
+    func expandedHitArea(_ insets: EdgeInsets) -> some View {
+        self
+            .padding(insets)
+            .contentShape(Rectangle())
+            .padding(EdgeInsets(top: -insets.top, leading: -insets.leading, bottom: -insets.bottom, trailing: -insets.trailing))
     }
 }

@@ -38,6 +38,8 @@ struct CalendarView: View {
     @State var autoEnteredEditForRecording = false
     /// The slot currently hovered by a drag, highlighted as the drop target.
     @State var dragTargetSlot: MealSlotKey?
+    /// Asks before removing a meal column that still holds meals.
+    @State var confirmingColumnRemoval = false
 
     let dayLabels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     static let maxMealColumns = 10
@@ -148,6 +150,7 @@ struct CalendarView: View {
                 Image(systemName: "xmark")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
+                    .expandedHitArea(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
             }
             .buttonStyle(.plain)
         }

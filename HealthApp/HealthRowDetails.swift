@@ -82,6 +82,7 @@ struct ServingsRow: View {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(.blue)
                         .font(.subheadline)
+                        .expandedHitArea(EdgeInsets(top: 8, leading: 3, bottom: 8, trailing: 10))
                 }
                 .buttonStyle(.plain)
             } else {
@@ -106,6 +107,7 @@ struct ServingsRow: View {
                         Image(systemName: "arrow.uturn.backward.circle")
                             .foregroundStyle(.secondary)
                             .font(.subheadline)
+                            .expandedHitArea(EdgeInsets(top: 8, leading: 7, bottom: 8, trailing: 10))
                     }
                     .buttonStyle(.plain)
                 }
@@ -183,10 +185,21 @@ struct ComboDetailView: View {
 
     @ViewBuilder
     private func itemList(servings: Double) -> some View {
-        Text("Items")
-            .font(.subheadline)
-            .fontWeight(.semibold)
-            .foregroundStyle(.secondary)
+        HStack {
+            Text("Items")
+                .font(.subheadline)
+                .fontWeight(.semibold)
+                .foregroundStyle(.secondary)
+            Spacer()
+            if !disabledItems.isEmpty {
+                Button("Reset") {
+                    disabledItems.removeAll()
+                }
+                .font(.subheadline)
+                .foregroundStyle(.blue)
+                .buttonStyle(.plain)
+            }
+        }
         VStack(alignment: .leading, spacing: 0) {
             ForEach(health.comboItems.indices, id: \.self) { index in
                 if index > 0 {
@@ -223,6 +236,9 @@ struct ComboDetailView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .opacity(disabledItems.contains(index) ? 0.4 : 1.0)
+                    // Without this only the text itself is tappable, not the
+                    // gap between the name and the quantity.
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
@@ -267,6 +283,7 @@ struct ComboDetailView: View {
                 }
                 .opacity(disabledInstructions.contains(index) ? 0.4 : 1.0)
                 .padding(.vertical, 4)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }

@@ -30,14 +30,14 @@ All screenshots use sample data.
 
 ## Features
 
-- **Food list:** single foods and recipes with nutrition, links, and tags,
-  filterable by tag, meal, or favorite.
+- **Food list:** items (single foods) and combos (recipes) with nutrition,
+  links, and tags, filterable by tag, meal, or favorite.
 - **Weekly meal calendar:** assign foods to meal slots, then drag, copy,
   paste, undo, and redo.
 - **One-off meals:** a name and nutrition estimate from a description or
   photo.
 - **Recipe generation:** from a description, a recipe page, a video link, or
-  a photo.
+  a photo. Saved recipes can be edited with AI.
 - **Nutrition estimates:** calories, fat, protein, carbs, fiber, and sugar
   for a list of ingredients.
 
@@ -54,6 +54,8 @@ All screenshots use sample data.
   visible one, never the full history.
 - **Unknown is not zero:** missing nutrition values are stored as null on
   both the server and the app.
+- **Deleting keeps history:** a food that meals still use is archived, not
+  removed, so past meals keep their name and nutrition.
 - **Daily snapshots:** the server copies the database before running
   migrations.
 - **Single-user and local by design:** the server runs on the owner's Mac, so

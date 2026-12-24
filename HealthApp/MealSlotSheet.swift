@@ -49,12 +49,12 @@ struct MealSlotSheet: View {
 
     private var foods: [(health: HealthItem, quantity: Double)] {
         let byID = Dictionary(viewModel.allHealths.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return (coordinator.assignments[slot] ?? [:])
+        return coordinator.contents(of: slot).foods
             .compactMap { id, quantity in byID[id].map { (health: $0, quantity: quantity) } }
             .sorted { $0.health.title.localizedCaseInsensitiveCompare($1.health.title) == .orderedAscending }
     }
 
-    private var entries: [MealEntry] { coordinator.slotEntries[slot] ?? [] }
+    private var entries: [MealEntry] { coordinator.contents(of: slot).entries }
 
     private var nutrition: Nutrition {
         var calories = 0.0, fat = 0.0, protein = 0.0, carbs = 0.0, fiber = 0.0, sugar = 0.0
@@ -109,7 +109,7 @@ struct MealSlotSheet: View {
                             }
                         } else {
                             MealSlotFoodRow(title: food.health.title, quantity: food.quantity) { quantity in
-                                updateFoods { $0[food.health.id] = quantity }
+                                coordinator.updateSlot(slot) { $0.foods[food.health.id] = quantity }
                             } onBeginEditing: {
                                 coordinator.snapshotCalendarState()
                             }
@@ -357,20 +357,22 @@ struct MealSlotSheet: View {
         guard selectionCount > 0 else { return }
         coordinator.snapshotCalendarState()
         withAnimation {
-            updateFoods { assigned in selectedFoods.forEach { assigned[$0] = nil } }
-            updateEntries { $0.removeAll { selectedEntries.contains($0.id) } }
+            coordinator.updateSlot(slot) { contents in
+                selectedFoods.forEach { contents.foods[$0] = nil }
+                contents.entries.removeAll { selectedEntries.contains($0.id) }
+            }
         }
         endSelecting()
     }
 
     private func removeFoods(_ ids: [Int]) {
         coordinator.snapshotCalendarState()
-        updateFoods { assigned in ids.forEach { assigned[$0] = nil } }
+        coordinator.updateSlot(slot) { contents in ids.forEach { contents.foods[$0] = nil } }
     }
 
     private func removeEntries(_ ids: Set<String>) {
         coordinator.snapshotCalendarState()
-        updateEntries { $0.removeAll { ids.contains($0.id) } }
+        coordinator.updateSlot(slot) { $0.entries.removeAll { ids.contains($0.id) } }
     }
 
     private func endSelecting() {
@@ -426,28 +428,14 @@ struct MealSlotSheet: View {
         }
     }
 
-    /// Applies a change to this slot's foods. An emptied slot is removed
-    /// outright, matching how the grid and the server treat empty slots.
-    private func updateFoods(_ change: (inout [Int: Double]) -> Void) {
-        var assigned = coordinator.assignments[slot] ?? [:]
-        change(&assigned)
-        coordinator.assignments[slot] = assigned.isEmpty ? nil : assigned
-    }
-
-    private func updateEntries(_ change: (inout [MealEntry]) -> Void) {
-        var list = coordinator.slotEntries[slot] ?? []
-        change(&list)
-        coordinator.slotEntries[slot] = list.isEmpty ? nil : list
-    }
-
     /// Adds a new one-off entry, or replaces the one with the same id.
     private func saveEntry(_ entry: MealEntry) {
         coordinator.snapshotCalendarState()
-        updateEntries { list in
-            if let index = list.firstIndex(where: { $0.id == entry.id }) {
-                list[index] = entry
+        coordinator.updateSlot(slot) { contents in
+            if let index = contents.entries.firstIndex(where: { $0.id == entry.id }) {
+                contents.entries[index] = entry
             } else {
-                list.append(entry)
+                contents.entries.append(entry)
             }
         }
     }

@@ -6,20 +6,29 @@ struct MealSlotKey: Hashable, Codable {
     let index: Int
 }
 
+/// Everything a meal slot holds. Kept as one value so whatever copies, moves,
+/// clears or restores a slot's meals can't handle one kind and miss the other.
+struct SlotContents {
+    /// Foods from the food list: food id to quantity.
+    var foods: [Int: Double] = [:]
+    /// One-off meals that aren't in the food list.
+    var entries: [MealEntry] = []
+
+    var isEmpty: Bool { foods.isEmpty && entries.isEmpty }
+}
+
 /// One copied slot's payload, positioned relative to the top-left (earliest
 /// day, lowest index) cell of the copied selection.
 struct SlotClipboardCell {
     let dayOffset: Int
     let indexOffset: Int
-    let foods: [Int: Double]
-    let entries: [MealEntry]
+    let contents: SlotContents
 }
 
 /// Everything the calendar's undo/redo restores. Selection and clipboard are
 /// deliberately excluded — they're workflow state, not content.
 struct CalendarSnapshot {
-    let assignments: [MealSlotKey: [Int: Double]]
-    let slotEntries: [MealSlotKey: [MealEntry]]
+    let slots: [MealSlotKey: SlotContents]
     let slotCounts: [Date: Int]
 }
 
@@ -44,25 +53,21 @@ final class MealPlanningCoordinator: ObservableObject {
     /// Quantity (servings for combos, count for items) entered per food while
     /// recording, keyed by food ID. Missing entries default to 1 in `attemptAssign`.
     @Published var selectedFoodQuantities: [Int: Double] = [:]
-    @Published var assignments: [MealSlotKey: [Int: Double]] = [:] {
-        didSet { scheduleSave() }
-    }
-    /// One-off meals logged on a slot that aren't in the food list. A slot's
-    /// meal content is its `assignments` plus these; everything that copies,
-    /// clears, moves or totals a slot's meals handles both.
-    @Published var slotEntries: [MealSlotKey: [MealEntry]] = [:] {
+    /// What each meal slot holds. An empty slot has no entry here. Changed
+    /// through the methods below, which keep it that way.
+    @Published private(set) var slots: [MealSlotKey: SlotContents] = [:] {
         didSet { scheduleSave() }
     }
     /// Copied slot contents awaiting paste. Kept across week navigation so a
     /// pattern can be pasted into a different week; discarded when the
     /// calendar's edit session ends.
-    @Published var slotClipboard: [SlotClipboardCell] = []
+    @Published private(set) var slotClipboard: [SlotClipboardCell] = []
     /// The source slots of the current clipboard, marked in the grid with a
     /// dashed border until the first paste lands (or a new copy replaces them).
-    @Published var copiedSlots: Set<MealSlotKey> = []
+    @Published private(set) var copiedSlots: Set<MealSlotKey> = []
     /// Meal slots per day (keyed by start-of-day), defaulting to 4. Owned here
     /// rather than by CalendarView so undo snapshots capture column changes.
-    @Published var slotCounts: [Date: Int] = [:] {
+    @Published private(set) var slotCounts: [Date: Int] = [:] {
         didSet { scheduleSave() }
     }
 
@@ -196,18 +201,13 @@ final class MealPlanningCoordinator: ObservableObject {
 
     private func apply(_ window: CalendarWindowDTO, start: Date, end: Date) {
         let calendar = Calendar.current
-        var newAssignments: [MealSlotKey: [Int: Double]] = [:]
-        var newEntries: [MealSlotKey: [MealEntry]] = [:]
+        var newSlots: [MealSlotKey: SlotContents] = [:]
         var newCounts: [Date: Int] = [:]
         for slot in window.slots {
             guard let day = Self.dayFormatter.date(from: slot.date) else { continue }
             let key = MealSlotKey(date: calendar.startOfDay(for: day), index: slot.slotIndex)
-            if !slot.foods.isEmpty {
-                newAssignments[key] = slot.foods
-            }
-            if !slot.entries.isEmpty {
-                newEntries[key] = slot.entries
-            }
+            let contents = SlotContents(foods: slot.foods, entries: slot.entries)
+            if !contents.isEmpty { newSlots[key] = contents }
         }
         for day in window.dayCounts {
             guard let date = Self.dayFormatter.date(from: day.date) else { continue }
@@ -215,8 +215,7 @@ final class MealPlanningCoordinator: ObservableObject {
         }
 
         isApplyingRemoteData = true
-        assignments = newAssignments
-        slotEntries = newEntries
+        slots = newSlots
         slotCounts = newCounts
         isApplyingRemoteData = false
         // Old snapshots describe a different window; restoring one here would
@@ -262,14 +261,13 @@ final class MealPlanningCoordinator: ObservableObject {
         guard let start = loadedRangeStart, let end = loadedRangeEnd else { return }
         hasPendingChanges = false
 
-        let slotKeys = Set(assignments.keys).union(slotEntries.keys)
-        let slots = slotKeys.compactMap { key -> CalendarSlotDTO? in
+        let slotRows = slots.compactMap { key, contents -> CalendarSlotDTO? in
             guard key.date >= start, key.date < end else { return nil }
             return CalendarSlotDTO(
                 date: Self.dayFormatter.string(from: key.date),
                 slotIndex: key.index,
-                foods: assignments[key] ?? [:],
-                entries: slotEntries[key] ?? []
+                foods: contents.foods,
+                entries: contents.entries
             )
         }
         let dayCounts = slotCounts.compactMap { date, count -> CalendarDayCountDTO? in
@@ -281,7 +279,7 @@ final class MealPlanningCoordinator: ObservableObject {
             try await APIService.saveCalendar(CalendarWindowUpdate(
                 start: Self.dayFormatter.string(from: start),
                 end: Self.dayFormatter.string(from: end),
-                slots: slots,
+                slots: slotRows,
                 dayCounts: dayCounts
             ))
             saveFailureStreak = 0
@@ -328,7 +326,7 @@ final class MealPlanningCoordinator: ObservableObject {
     var canRedoCalendar: Bool { !calendarRedoStack.isEmpty }
 
     private var currentCalendarSnapshot: CalendarSnapshot {
-        CalendarSnapshot(assignments: assignments, slotEntries: slotEntries, slotCounts: slotCounts)
+        CalendarSnapshot(slots: slots, slotCounts: slotCounts)
     }
 
     /// Call immediately before any undoable calendar mutation (assigning food
@@ -353,10 +351,74 @@ final class MealPlanningCoordinator: ObservableObject {
     /// Selection is cleared on restore: the restored grid may not contain the
     /// selected slots (e.g. undoing a column add).
     private func restoreCalendar(_ snapshot: CalendarSnapshot) {
-        assignments = snapshot.assignments
-        slotEntries = snapshot.slotEntries
+        slots = snapshot.slots
         slotCounts = snapshot.slotCounts
         selectedSlots.removeAll()
+    }
+
+    // MARK: Slot contents and columns
+
+    static let maxMealColumns = 10
+
+    func contents(of key: MealSlotKey) -> SlotContents {
+        slots[key] ?? SlotContents()
+    }
+
+    /// Changes one slot's contents. A slot left empty is dropped, matching how
+    /// the grid and the server treat empty slots. Takes no undo snapshot: the
+    /// caller decides what counts as one step.
+    func updateSlot(_ key: MealSlotKey, _ change: (inout SlotContents) -> Void) {
+        var contents = contents(of: key)
+        change(&contents)
+        slots[key] = contents.isEmpty ? nil : contents
+    }
+
+    /// Swaps two slots' contents (a swap so a mis-drop never destroys the
+    /// target's). Returns false when there is nothing to swap.
+    @discardableResult
+    func swapSlots(_ source: MealSlotKey, _ target: MealSlotKey) -> Bool {
+        guard source != target, isLoaded(source.date), isLoaded(target.date),
+              slots[source] != nil || slots[target] != nil
+        else { return false }
+        snapshotCalendarState()
+        var swapped = slots
+        swapped[source] = slots[target]
+        swapped[target] = slots[source]
+        slots = swapped
+        return true
+    }
+
+    func slotCount(for date: Date) -> Int {
+        slotCounts[Calendar.current.startOfDay(for: date)] ?? 4
+    }
+
+    /// Columns needed to show every slot of the given days.
+    func mealColumnCount(for days: [Date]) -> Int {
+        days.map(slotCount(for:)).max() ?? 4
+    }
+
+    func addMealColumn(to days: [Date]) {
+        guard days.allSatisfy(isLoaded), mealColumnCount(for: days) < Self.maxMealColumns else { return }
+        snapshotCalendarState()
+        for date in days {
+            slotCounts[Calendar.current.startOfDay(for: date), default: 4] += 1
+        }
+    }
+
+    /// Removes the last meal column along with whatever its slots hold, which
+    /// would otherwise stay saved out of sight and come back when the column
+    /// is re-added.
+    func removeLastMealColumn(from days: [Date]) {
+        let removedIndex = mealColumnCount(for: days) - 1
+        guard days.allSatisfy(isLoaded), removedIndex > 0 else { return }
+        snapshotCalendarState()
+        for date in days {
+            let day = Calendar.current.startOfDay(for: date)
+            let key = MealSlotKey(date: day, index: removedIndex)
+            slotCounts[day, default: 4] -= 1
+            selectedSlots.remove(key)
+            slots[key] = nil
+        }
     }
 
     func begin() {
@@ -417,12 +479,55 @@ final class MealPlanningCoordinator: ObservableObject {
             SlotClipboardCell(
                 dayOffset: Calendar.current.dateComponents([.day], from: anchor.date, to: key.date).day ?? 0,
                 indexOffset: key.index - anchor.index,
-                foods: assignments[key] ?? [:],
-                entries: slotEntries[key] ?? []
+                contents: contents(of: key)
             )
         }
         copiedSlots = selectedSlots
         selectedSlots.removeAll()
+    }
+
+    /// Applies the clipboard to the current selection, then deselects (the
+    /// same settle-after-acting behavior as Clear).
+    /// A single copied cell fills every selected slot; a multi-cell pattern is
+    /// anchored at the selection's top-left cell, keeping its relative layout.
+    /// Pattern cells that would land outside `days` (the visible week) or
+    /// beyond a day's slot count are skipped rather than growing the grid.
+    func pasteClipboard(within days: [Date]) {
+        guard !slotClipboard.isEmpty,
+              let anchor = selectedSlots.min(by: { ($0.date, $0.index) < ($1.date, $1.index) })
+        else { return }
+        snapshotCalendarState()
+        if slotClipboard.count == 1, let cell = slotClipboard.first {
+            for key in selectedSlots { paste(cell, into: key) }
+        } else {
+            let calendar = Calendar.current
+            for cell in slotClipboard {
+                guard let date = calendar.date(byAdding: .day, value: cell.dayOffset, to: anchor.date) else { continue }
+                let index = anchor.index + cell.indexOffset
+                guard days.contains(where: { calendar.isDate($0, inSameDayAs: date) }),
+                      index >= 0, index < slotCount(for: date) else { continue }
+                paste(cell, into: MealSlotKey(date: calendar.startOfDay(for: date), index: index))
+            }
+        }
+        selectedSlots.removeAll()
+        copiedSlots.removeAll()
+    }
+
+    /// Paste replaces the target slot's contents outright: an empty copied
+    /// cell clears it.
+    private func paste(_ cell: SlotClipboardCell, into key: MealSlotKey) {
+        updateSlot(key) { contents in
+            contents = cell.contents
+            // Pasted one-off entries get fresh ids so each copy is its own entry.
+            for index in contents.entries.indices {
+                contents.entries[index].id = UUID().uuidString
+            }
+        }
+    }
+
+    func discardClipboard() {
+        slotClipboard.removeAll()
+        copiedSlots.removeAll()
     }
 
     /// Removes everything from the currently selected meal slots and deselects them, but leaves the
@@ -431,8 +536,7 @@ final class MealPlanningCoordinator: ObservableObject {
         guard !selectedSlots.isEmpty else { return }
         snapshotCalendarState()
         for slot in selectedSlots {
-            assignments.removeValue(forKey: slot)
-            slotEntries.removeValue(forKey: slot)
+            slots[slot] = nil
         }
         selectedSlots.removeAll()
     }
@@ -452,9 +556,10 @@ final class MealPlanningCoordinator: ObservableObject {
         }
         snapshotCalendarState()
         for slot in selectedSlots {
-            for id in selectedFoodIDs {
-                let quantity = selectedFoodQuantities[id] ?? 1
-                assignments[slot, default: [:]][id, default: 0] += quantity
+            updateSlot(slot) { contents in
+                for id in selectedFoodIDs {
+                    contents.foods[id, default: 0] += selectedFoodQuantities[id] ?? 1
+                }
             }
         }
         isActive = false

@@ -50,8 +50,9 @@ There is no migration framework. `SQLModel.metadata.create_all()` creates missin
 
 - Meal-plan state lives in the `calendarslot` and `calendarday` tables (indexed on `date`), served by `GET/PUT /calendar?start&end` with replace-range semantics.
 - The app must never load full history. `MealPlanningCoordinator` fetches only the visible week plus or minus 2 weeks.
-- `didSet` hooks on its three dictionaries debounce-save the whole window, guarded by `isApplyingRemoteData`. Saves stay disabled until a fetch succeeds, so a dead server can't cause the window to be overwritten with empty data.
+- `didSet` hooks on its two dictionaries (`slots` and `slotCounts`) debounce-save the whole window, guarded by `isApplyingRemoteData`. Saves stay disabled until a fetch succeeds, so a dead server can't cause the window to be overwritten with empty data.
 - Dates travel as `"yyyy-MM-dd"` and times as `"HH:mm"` local wall-clock strings, deliberately not datetimes, to avoid the SQLite timezone issue.
+- A slot's foods and one-off entries live together in one `SlotContents`. Views change them through `updateSlot` and the coordinator's other slot methods, which drop emptied slots.
 - Undo/redo stacks clear on window refetch because snapshots reference the old window's data.
 
 ### Deleting a food that meals use archives it

@@ -6,21 +6,12 @@ import SwiftUI
 // stay in CalendarView.swift.
 extension CalendarView {
     func slotCount(for date: Date) -> Int {
-        coordinator.slotCounts[Calendar.current.startOfDay(for: date)] ?? 4
+        coordinator.slotCount(for: date)
     }
 
     /// False until the visible week's stored meals have been fetched. The
     /// grid is dimmed and inert until then.
     var isWeekLoaded: Bool { weekDates.allSatisfy(coordinator.isLoaded) }
-
-    func addSlotForAllDays() {
-        guard isWeekLoaded, mealColumnCount < CalendarView.maxMealColumns else { return }
-        coordinator.snapshotCalendarState()
-        for date in weekDates {
-            let key = Calendar.current.startOfDay(for: date)
-            coordinator.slotCounts[key, default: 4] += 1
-        }
-    }
 
     /// Foods and one-off entries held by the last meal column across the
     /// visible week: what removing that column would clear.
@@ -29,51 +20,16 @@ extension CalendarView {
         return weekDates.reduce(0) { $0 + assignedCount(for: $1, index: index) }
     }
 
-    func removeSlotForAllDays() {
-        guard isWeekLoaded, mealColumnCount > 1 else { return }
-        coordinator.snapshotCalendarState()
-        let removedIndex = mealColumnCount - 1
-        for date in weekDates {
-            let key = Calendar.current.startOfDay(for: date)
-            coordinator.slotCounts[key, default: 4] -= 1
-            coordinator.selectedSlots.remove(MealSlotKey(date: key, index: removedIndex))
-            coordinator.assignments.removeValue(forKey: MealSlotKey(date: key, index: removedIndex))
-            // One-off entries too, or they stay saved out of sight and
-            // come back when the column is re-added.
-            coordinator.slotEntries.removeValue(forKey: MealSlotKey(date: key, index: removedIndex))
-        }
-    }
-
     func toggleSlotSelection(for date: Date, index: Int) {
         coordinator.toggleSlot(MealSlotKey(date: Calendar.current.startOfDay(for: date), index: index))
-    }
-
-    /// Swaps the two slots' meal content — assigned foods and one-off
-    /// entries — (a swap so a mis-drop never destroys the target's contents).
-    /// "Meal 2 at 12:30" is a property of the position, not of the food.
-    @discardableResult
-    func moveSlotFoods(from source: MealSlotKey, to target: MealSlotKey) -> Bool {
-        guard source != target,
-              coordinator.isLoaded(source.date), coordinator.isLoaded(target.date),
-              coordinator.assignments[source] != nil || coordinator.assignments[target] != nil ||
-              coordinator.slotEntries[source] != nil || coordinator.slotEntries[target] != nil
-        else { return false }
-        coordinator.snapshotCalendarState()
-        withAnimation {
-            let sourceFoods = coordinator.assignments[source]
-            coordinator.assignments[source] = coordinator.assignments[target]
-            coordinator.assignments[target] = sourceFoods
-            let sourceEntries = coordinator.slotEntries[source]
-            coordinator.slotEntries[source] = coordinator.slotEntries[target]
-            coordinator.slotEntries[target] = sourceEntries
-        }
-        return true
     }
 
     func slotDropDestination(_ view: some View, key: MealSlotKey) -> some View {
         view.dropDestination(for: DraggedMealSlot.self) { items, _ in
             guard let dragged = items.first else { return false }
-            return moveSlotFoods(from: dragged.key, to: key)
+            // "Meal 2 at 12:30" is a property of the position, not of the
+            // food, so only the contents trade places.
+            return withAnimation { coordinator.swapSlots(dragged.key, key) }
         } isTargeted: { targeted in
             if targeted {
                 dragTargetSlot = key
@@ -170,50 +126,6 @@ extension CalendarView {
         return selectedCount == keys.count ? .full : .partial
     }
 
-    // MARK: Copy / paste (edit mode only)
-
-    /// Applies the clipboard to the current selection, then deselects (the
-    /// same settle-after-acting behavior as Clear).
-    /// A single copied cell fills every selected slot; a multi-cell pattern is
-    /// anchored at the selection's top-left cell, keeping its relative layout.
-    /// Pattern cells that would land outside the visible week or beyond a
-    /// day's slot count are skipped rather than growing the grid.
-    func pasteClipboard() {
-        let clipboard = coordinator.slotClipboard
-        guard !clipboard.isEmpty, !coordinator.selectedSlots.isEmpty else { return }
-        coordinator.snapshotCalendarState()
-        if clipboard.count == 1, let cell = clipboard.first {
-            for key in coordinator.selectedSlots {
-                apply(cell, to: key)
-            }
-        } else {
-            let calendar = Calendar.current
-            let anchor = coordinator.selectedSlots.min { ($0.date, $0.index) < ($1.date, $1.index) }!
-            for cell in clipboard {
-                guard let date = calendar.date(byAdding: .day, value: cell.dayOffset, to: anchor.date) else { continue }
-                let index = anchor.index + cell.indexOffset
-                guard weekDates.contains(where: { calendar.isDate($0, inSameDayAs: date) }),
-                      index >= 0, index < slotCount(for: date) else { continue }
-                apply(cell, to: MealSlotKey(date: calendar.startOfDay(for: date), index: index))
-            }
-        }
-        coordinator.selectedSlots.removeAll()
-        coordinator.copiedSlots.removeAll()
-    }
-
-    /// Paste replaces the target slot's contents outright: an empty copied
-    /// cell clears it.
-    func apply(_ cell: SlotClipboardCell, to key: MealSlotKey) {
-        coordinator.assignments[key] = cell.foods.isEmpty ? nil : cell.foods
-        // Pasted one-off entries get fresh ids so each copy is its own entry.
-        let entries = cell.entries.map { entry -> MealEntry in
-            var copy = entry
-            copy.id = UUID().uuidString
-            return copy
-        }
-        coordinator.slotEntries[key] = entries.isEmpty ? nil : entries
-    }
-
     func isSlotSelected(for date: Date, index: Int) -> Bool {
         coordinator.selectedSlots.contains(MealSlotKey(date: Calendar.current.startOfDay(for: date), index: index))
     }
@@ -225,23 +137,21 @@ extension CalendarView {
     /// Foods from the list plus one-off entries.
     func assignedCount(for date: Date, index: Int) -> Int {
         let key = MealSlotKey(date: Calendar.current.startOfDay(for: date), index: index)
-        let foods = coordinator.assignments[key] ?? [:]
+        let contents = coordinator.contents(of: key)
         // Counts what the slot sheet can show. An id with no food behind it
         // (one deleted outright before in-use foods were archived) would
         // otherwise leave a slot claiming a meal the sheet can't list. Until
         // the food list has loaded there is nothing to check against.
         let foodCount = viewModel.hasLoaded
-            ? foods.keys.filter(viewModel.knownFoodIDs.contains).count
-            : foods.count
-        return foodCount + (coordinator.slotEntries[key]?.count ?? 0)
+            ? contents.foods.keys.filter(viewModel.knownFoodIDs.contains).count
+            : contents.foods.count
+        return foodCount + contents.entries.count
     }
 
     /// True once at least one selected slot actually holds something. Copy
     /// and Clear only enable when the selection has something to act on.
     var selectionHasContent: Bool {
-        coordinator.selectedSlots.contains {
-            !(coordinator.assignments[$0]?.isEmpty ?? true) || !(coordinator.slotEntries[$0]?.isEmpty ?? true)
-        }
+        coordinator.selectedSlots.contains { !coordinator.contents(of: $0).isEmpty }
     }
 
     var healthsByID: [Int: HealthItem] {
@@ -261,16 +171,15 @@ extension CalendarView {
         for date in weekDates {
             let day = calendar.startOfDay(for: date)
             for index in 0..<slotCount(for: date) {
-                let key = MealSlotKey(date: day, index: index)
+                let contents = coordinator.contents(of: MealSlotKey(date: day, index: index))
                 // One-off entries list alongside the standalone items.
-                for entry in coordinator.slotEntries[key] ?? [] {
+                for entry in contents.entries {
                     let name = entry.name.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !name.isEmpty, itemsByKey[name.lowercased()] == nil {
                         itemsByKey[name.lowercased()] = name
                     }
                 }
-                guard let foods = coordinator.assignments[key] else { continue }
-                for id in foods.keys {
+                for id in contents.foods.keys {
                     guard let item = byID[id] else { continue }
                     let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !title.isEmpty else { continue }
@@ -369,11 +278,11 @@ extension CalendarView {
         var quantities: [Int: Double] = [:]
         var calories = 0.0, fat = 0.0, protein = 0.0, carbs = 0.0, fiber = 0.0
         for index in 0..<slotCount(for: date) {
-            let slot = MealSlotKey(date: key, index: index)
-            for (id, quantity) in coordinator.assignments[slot] ?? [:] {
+            let contents = coordinator.contents(of: MealSlotKey(date: key, index: index))
+            for (id, quantity) in contents.foods {
                 quantities[id, default: 0] += quantity
             }
-            for entry in coordinator.slotEntries[slot] ?? [] {
+            for entry in contents.entries {
                 calories += entry.calories ?? 0
                 fat += entry.fat ?? 0
                 protein += entry.protein ?? 0
@@ -411,7 +320,7 @@ extension CalendarView {
             .disabled(!selectionHasContent)
             Button {
                 withAnimation {
-                    pasteClipboard()
+                    coordinator.pasteClipboard(within: weekDates)
                 }
             } label: {
                 Image(systemName: "doc.on.clipboard")
@@ -510,7 +419,7 @@ extension CalendarView {
                             if lastColumnMealCount > 0 {
                                 confirmingColumnRemoval = true
                             } else {
-                                removeSlotForAllDays()
+                                coordinator.removeLastMealColumn(from: weekDates)
                             }
                         } label: {
                             Image(systemName: "xmark.circle.fill")
@@ -526,7 +435,7 @@ extension CalendarView {
                             titleVisibility: .visible
                         ) {
                             Button("Remove Column", role: .destructive) {
-                                removeSlotForAllDays()
+                                coordinator.removeLastMealColumn(from: weekDates)
                             }
                             Button("Cancel", role: .cancel) {}
                         } message: {
@@ -534,9 +443,9 @@ extension CalendarView {
                             Text("\(count) \(count == 1 ? "meal" : "meals") this week will be cleared.")
                         }
                     }
-                    if mealColumnCount < CalendarView.maxMealColumns {
+                    if mealColumnCount < MealPlanningCoordinator.maxMealColumns {
                         Button {
-                            addSlotForAllDays()
+                            coordinator.addMealColumn(to: weekDates)
                         } label: {
                             Image(systemName: "plus.circle.fill")
                                 .foregroundStyle(.blue)

@@ -42,7 +42,6 @@ struct CalendarView: View {
     @State var confirmingColumnRemoval = false
 
     let dayLabels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-    static let maxMealColumns = 10
     let headerRowHeight: CGFloat = 32
     let labelColumnLeadingPadding: CGFloat = 4
     let slotSpacing: CGFloat = 7
@@ -91,7 +90,7 @@ struct CalendarView: View {
     }
 
     var mealColumnCount: Int {
-        weekDates.map(slotCount(for:)).max() ?? 4
+        coordinator.mealColumnCount(for: weekDates)
     }
 
     static func startOfWeek(for date: Date) -> Date {
@@ -319,8 +318,7 @@ struct CalendarView: View {
                     // The clipboard is an edit-session tool: leaving Edit
                     // discards it along with the dashed copied markers.
                     if !editing {
-                        coordinator.slotClipboard.removeAll()
-                        coordinator.copiedSlots.removeAll()
+                        coordinator.discardClipboard()
                     }
                 }
                 if editing {

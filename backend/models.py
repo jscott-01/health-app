@@ -46,6 +46,11 @@ class HealthBase(NutritionFields, SQLModel):
 
 class Health(HealthBase, table=True):
     """The database table."""
+    # AUTOINCREMENT: without it SQLite gives the newest food's id to the next
+    # one after a delete, and whatever still refers to the old id (calendar
+    # undo, the app's saved servings) would then mean the wrong food.
+    __table_args__ = {"sqlite_autoincrement": True}
+
     id: Optional[int] = Field(default=None, primary_key=True)
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc)

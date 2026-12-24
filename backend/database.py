@@ -40,6 +40,9 @@ def init_db() -> None:
     _migrate_nutrition_to_real()
     # REAL from the start, because it postdates the rebuild.
     _add_column_if_missing("health", "sugar", "REAL")
+    # After every health column exists, because it copies them all, and before
+    # the prune, so the ids that removes are never handed out again.
+    _migrate_health_to_autoincrement()
     _add_column_if_missing("calendarslot", "entries", "JSON DEFAULT '[]'")
     _prune_unused_archived()
 
@@ -131,6 +134,39 @@ def _migrate_nutrition_to_real() -> None:
             placeholders = ", ".join(f":{k}" for k in data)
             conn.execute(text(f"INSERT INTO health ({columns}) VALUES ({placeholders})"), data)
         conn.exec_driver_sql("DROP TABLE health_old")
+        conn.commit()
+
+
+def _migrate_health_to_autoincrement() -> None:
+    """One-time table rebuild so a deleted food's id is never reused. SQLite
+    can't add AUTOINCREMENT to an existing table, so the table is renamed
+    aside, recreated from the current model, and copied back. All in one
+    transaction: a failure leaves the original table as it was."""
+    with engine.connect() as conn:
+        sql = conn.exec_driver_sql(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'health'"
+        ).scalar_one()
+        if "AUTOINCREMENT" in sql.upper():
+            return
+        # Explicit, because Python's sqlite3 doesn't open a transaction for DDL.
+        conn.exec_driver_sql("BEGIN IMMEDIATE")
+        columns = ", ".join(
+            f'"{row[1]}"' for row in conn.exec_driver_sql("PRAGMA table_info(health)")
+        )
+        conn.exec_driver_sql("ALTER TABLE health RENAME TO health_old")
+        SQLModel.metadata.tables["health"].create(conn)
+        conn.exec_driver_sql(f"INSERT INTO health ({columns}) SELECT {columns} FROM health_old")
+        conn.exec_driver_sql("DROP TABLE health_old")
+        # Start above ids that meals still hold too: a food deleted before
+        # in-use foods were archived can have left its id in a slot.
+        highest = conn.exec_driver_sql(
+            "SELECT MAX(id) FROM (SELECT id FROM health UNION ALL"
+            " SELECT CAST(food.key AS INTEGER) FROM calendarslot, json_each(calendarslot.foods) AS food)"
+        ).scalar()
+        conn.exec_driver_sql("DELETE FROM sqlite_sequence WHERE name = 'health'")
+        conn.exec_driver_sql(
+            "INSERT INTO sqlite_sequence (name, seq) VALUES ('health', ?)", (highest or 0,)
+        )
         conn.commit()
 
 

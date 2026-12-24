@@ -4,6 +4,9 @@ import json
 import sqlite3
 from datetime import date
 
+import pytest
+from sqlalchemy.exc import OperationalError
+
 import database
 
 # The schema as it was before tags, source, fiber and sugar existed, with
@@ -77,6 +80,29 @@ def make_old_database(path):
     )
     conn.commit()
     conn.close()
+
+
+def make_database_without_autoincrement(path):
+    """Today's schema, except that health still reuses deleted ids."""
+    database.init_db()
+    conn = sqlite3.connect(path)
+    sql = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'health'").fetchone()[0]
+    conn.execute("DROP TABLE health")
+    conn.execute(sql.replace("AUTOINCREMENT", ""))
+    conn.executemany(
+        "INSERT INTO health (id, title, category, breakfast, lunch, dinner, snack, staple,"
+        " description, show_quantity, show_nutrition, source, archived, position, created_at,"
+        " calories, tags, combo_items, instructions, links) VALUES (?, ?, 'Item', 0, 0, 0, 0, 0, '', 0, 0, 'user', ?, ?,"
+        " '2026-01-01 08:00:00.000000', 12.5, '[\"t\"]', '[]', '[]', '[]')",
+        [(1, "Oats", 0, 1), (4, "Eggs", 0, 0), (6, "Unused", 1, 2)],
+    )
+    conn.commit()
+    return conn
+
+
+def health_rows(conn):
+    conn.row_factory = sqlite3.Row
+    return [dict(row) for row in conn.execute("SELECT * FROM health WHERE archived = 0 ORDER BY id")]
 
 
 def column_types(path, table):
@@ -207,3 +233,39 @@ def test_snapshot_is_once_per_day_and_prunes_old_copies(db, tmp_path):
     remaining = sorted(p.name for p in backups.glob("health-*.db"))
     assert len(remaining) == database.BACKUP_KEEP
     assert remaining == old_names[-(database.BACKUP_KEEP - 1):] + [today.name]
+
+
+def test_autoincrement_rebuild_keeps_rows_and_skips_pruned_ids(db, client_factory):
+    conn = make_database_without_autoincrement(db)
+    before = health_rows(conn)
+    with client_factory() as client:
+        assert [item["title"] for item in client.get("/health").json()] == ["Eggs", "Oats"]
+        # 6 was archived and pruned during this same startup.
+        assert client.post("/health", json={"title": "New"}).json()["id"] == 7
+    assert health_rows(conn)[:2] == before
+    conn.close()
+
+
+def test_autoincrement_rebuild_skips_ids_meals_still_hold(db, client_factory):
+    conn = make_database_without_autoincrement(db)
+    conn.execute(
+        "INSERT INTO calendarslot (date, slot_index, foods, entries)"
+        " VALUES ('2026-01-05', 0, '{\"9\": 1}', '[]')"
+    )
+    conn.commit()
+    conn.close()
+    with client_factory() as client:
+        assert client.post("/health", json={"title": "New"}).json()["id"] == 10
+
+
+def test_failed_autoincrement_rebuild_leaves_the_table_alone(db):
+    conn = make_database_without_autoincrement(db)
+    # A column the model doesn't have makes the copy fail.
+    conn.execute("ALTER TABLE health ADD COLUMN unknown TEXT")
+    conn.commit()
+    before = health_rows(conn)
+    with pytest.raises(OperationalError):
+        database.init_db()
+    assert health_rows(conn) == before
+    assert not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'health_old'").fetchone()
+    conn.close()

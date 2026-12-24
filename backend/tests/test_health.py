@@ -192,3 +192,9 @@ def test_startup_prunes_archived_foods_no_meal_holds(client):
     database.init_db()
     assert client.get(f"/health/{unused['id']}").status_code == 404
     assert client.get(f"/health/{held['id']}").json()["archived"] is True
+
+
+def test_a_deleted_foods_id_is_not_reused(client):
+    deleted = create(client, title="old")["id"]
+    client.delete(f"/health/{deleted}")
+    assert create(client, title="new")["id"] > deleted

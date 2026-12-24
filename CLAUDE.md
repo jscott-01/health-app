@@ -35,7 +35,7 @@ The backend returns datetimes like `"2026-06-25T18:07:26.514469"` (no `Z`, 6-dig
 There is no migration framework. `SQLModel.metadata.create_all()` creates missing tables but not missing columns, so:
 
 - New columns are added by hand with `ALTER TABLE ... ADD COLUMN ... DEFAULT ...` through `_add_column_if_missing` calls in `init_db()` in `database.py`, which check `PRAGMA table_info` first.
-- Column type changes use the rebuild pattern in `_migrate_nutrition_to_real`: rename the table aside, run `create_all()`, copy rows back with values converted in Python (including values inside JSON columns), then drop the old table.
+- Column type changes use the rebuild pattern in `_migrate_nutrition_to_real`: rename the table aside, run `create_all()`, copy rows back with values converted in Python (including values inside JSON columns), then drop the old table. `_migrate_health_to_autoincrement` does the same in one transaction, in SQL.
 
 ### Daily DB backups
 
@@ -57,6 +57,10 @@ There is no migration framework. `SQLModel.metadata.create_all()` creates missin
 - Dates travel as `"yyyy-MM-dd"` and times as `"HH:mm"` local wall-clock strings, deliberately not datetimes, to avoid the SQLite timezone issue.
 - A slot's foods and one-off entries live together in one `SlotContents`. Views change them through `updateSlot` and the coordinator's other slot methods, which drop emptied slots.
 - Undo/redo stacks clear on window refetch because snapshots reference the old window's data.
+
+### Food ids are never reused
+
+`health` is `AUTOINCREMENT` (`sqlite_autoincrement` in `models.py`), because calendar undo and the app's saved servings can still refer to a deleted food's id. Any future rebuild of the table must carry over its `sqlite_sequence` value.
 
 ### Deleting a food that meals use archives it
 

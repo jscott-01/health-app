@@ -44,18 +44,27 @@ struct Nutrition {
         return max(carbs - (fiber ?? 0), 0)
     }
 
-    func parts(labels: [String] = Nutrition.defaultLabels, netCarbsEnabled: Bool = false) -> [String] {
+    /// Display text for a nutrition value outside the entry form: rounded to
+    /// a whole number, since the figures are estimates. Rounding happens
+    /// here, at display time, so totals are still summed from exact values.
+    static func displayText(_ value: Double) -> String {
+        String(Int(value.rounded()))
+    }
+
+    /// `exact` keeps one decimal place instead of rounding to whole numbers;
+    /// the entry form uses it so a typed 0.4 doesn't read back as 0.
+    func parts(labels: [String] = Nutrition.defaultLabels, netCarbsEnabled: Bool = false, exact: Bool = false) -> [String] {
         let values = [calories, fat, protein, netCarbsEnabled ? netCarbs : carbs, fiber, sugar]
         let effectiveLabels = netCarbsEnabled
             ? labels.map { $0.contains("Carb") ? $0.replacingOccurrences(of: "Carb", with: "Net Carb") : $0 }
             : labels
         return zip(effectiveLabels, values).compactMap { label, value in
-            value.map { "\(label) \(QuantityMath.formatOneDecimal($0))" }
+            value.map { "\(label) \(exact ? QuantityMath.formatOneDecimal($0) : Nutrition.displayText($0))" }
         }
     }
 
-    func summary(labels: [String] = Nutrition.defaultLabels, separator: String = ", ", netCarbsEnabled: Bool = false) -> String? {
-        let parts = parts(labels: labels, netCarbsEnabled: netCarbsEnabled)
+    func summary(labels: [String] = Nutrition.defaultLabels, separator: String = ", ", netCarbsEnabled: Bool = false, exact: Bool = false) -> String? {
+        let parts = parts(labels: labels, netCarbsEnabled: netCarbsEnabled, exact: exact)
         return parts.isEmpty ? nil : parts.joined(separator: separator)
     }
 

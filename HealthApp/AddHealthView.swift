@@ -819,7 +819,7 @@ private struct ComboItemsSection: View {
                 }
             }
             if showNutrition,
-               let summary = item.nutrition.summary(labels: ["Cal:", "Fat:", "Pro:", "Carb:", "Fiber:", "Sugar:"], separator: "  ", netCarbsEnabled: netCarbsEnabled) {
+               let summary = item.nutrition.summary(labels: ["Cal:", "Fat:", "Pro:", "Carb:", "Fiber:", "Sugar:"], separator: "  ", netCarbsEnabled: netCarbsEnabled, exact: true) {
                 Text(summary)
                     .font(.caption)
                     .foregroundStyle(.secondary)

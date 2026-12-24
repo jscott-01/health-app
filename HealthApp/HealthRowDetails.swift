@@ -372,7 +372,7 @@ struct NutritionDisplayGrid: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 2)
-                    Text(cells[index].value.map(QuantityMath.formatOneDecimal) ?? "–")
+                    Text(cells[index].value.map(Nutrition.displayText) ?? "–")
                         .font(.subheadline)
                 }
                 .lineLimit(1)

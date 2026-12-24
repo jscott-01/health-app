@@ -19,6 +19,17 @@ struct ComboGenerateView: View {
     var body: some View {
         NavigationStack {
             Form {
+                // First, not last: at the bottom of the form the message
+                // sat behind the keyboard, so a failed generate looked
+                // like nothing had happened.
+                if let errorMessage {
+                    Section {
+                        Text(errorMessage)
+                            .foregroundStyle(.red)
+                            .font(.footnote)
+                    }
+                }
+
                 Section {
                     TextField("e.g. chicken stir fry with vegetables", text: $description, axis: .vertical)
                         .lineLimit(3...6)
@@ -85,14 +96,6 @@ struct ComboGenerateView: View {
                     Text("Photo (optional)")
                 } footer: {
                     Text("A photo of the dish or a picture of the recipe card.")
-                }
-
-                if let errorMessage {
-                    Section {
-                        Text(errorMessage)
-                            .foregroundStyle(.red)
-                            .font(.footnote)
-                    }
                 }
             }
             .navigationTitle("Generate with AI")

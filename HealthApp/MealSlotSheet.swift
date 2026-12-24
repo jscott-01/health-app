@@ -38,6 +38,10 @@ struct MealSlotSheet: View {
     @State private var attachedPhoto: Data?
     @State private var isEstimating = false
     @State private var addError: String?
+    /// A failed estimate, shown as an alert. The footer under the describe
+    /// field carries `addError` too, but at the sheet's resting height that
+    /// footer is below the fold, so on its own a failure went unseen.
+    @State private var estimateFailure: String?
 
     private var canSend: Bool { attachedPhoto != nil || !trimmedDescription.isEmpty }
 
@@ -286,6 +290,14 @@ struct MealSlotSheet: View {
         // A little taller than .medium so the empty state (nutrition, the
         // three add pills and the footer) fits without scrolling.
         .presentationDetents([.fraction(0.6), .large])
+        .alert(
+            "Couldn\u{2019}t Estimate",
+            isPresented: Binding(get: { estimateFailure != nil }, set: { if !$0 { estimateFailure = nil } })
+        ) {
+            Button("OK", role: .cancel) { estimateFailure = nil }
+        } message: {
+            Text(estimateFailure ?? "")
+        }
         .photosPicker(isPresented: $showingPhotoLibrary, selection: $selectedPhoto, matching: .images)
         .fullScreenCover(isPresented: $showingCamera) {
             CameraCaptureView { data in
@@ -404,10 +416,12 @@ struct MealSlotSheet: View {
         } catch {
             if photo != nil || description.isEmpty {
                 addError = "\(error.localizedDescription) Tap the arrow to try again."
+                estimateFailure = "\(error.localizedDescription) Nothing was added."
             } else {
                 saveEntry(MealEntry(name: description))
                 describeText = ""
                 addError = "Added without nutrition — the estimate failed. Tap it to fill it in."
+                estimateFailure = "\(error.localizedDescription) \u{201C}\(description)\u{201D} was added without nutrition. Tap it to fill it in."
             }
         }
     }

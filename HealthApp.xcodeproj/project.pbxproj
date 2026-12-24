@@ -34,6 +34,8 @@
 		AAAAAAAAAAAAAAAAAAAAAA82 /* CalendarLoadingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA81 /* CalendarLoadingTests.swift */; };
 		AAAAAAAAAAAAAAAAAAAAAA84 /* CalendarSlotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA83 /* CalendarSlotTests.swift */; };
 		AAAAAAAAAAAAAAAAAAAAAA86 /* HealthViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA85 /* HealthViewModelTests.swift */; };
+		AAAAAAAAAAAAAAAAAAAAAA88 /* FoodFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA87 /* FoodFilter.swift */; };
+		AAAAAAAAAAAAAAAAAAAAAA90 /* FoodFilterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA89 /* FoodFilterTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -77,6 +79,8 @@
 		AAAAAAAAAAAAAAAAAAAAAA81 /* CalendarLoadingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarLoadingTests.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA83 /* CalendarSlotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarSlotTests.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA85 /* HealthViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthViewModelTests.swift; sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAA87 /* FoodFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoodFilter.swift; sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAA89 /* FoodFilterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoodFilterTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -141,6 +145,7 @@
 				AAAAAAAAAAAAAAAAAAAAAA64 /* HealthRow.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA66 /* TagViews.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA56 /* TagSelectSection.swift */,
+				AAAAAAAAAAAAAAAAAAAAAA87 /* FoodFilter.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA21 /* Assets.xcassets */,
 			);
 			path = HealthApp;
@@ -153,6 +158,7 @@
 				AAAAAAAAAAAAAAAAAAAAAA81 /* CalendarLoadingTests.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA83 /* CalendarSlotTests.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA85 /* HealthViewModelTests.swift */,
+				AAAAAAAAAAAAAAAAAAAAAA89 /* FoodFilterTests.swift */,
 			);
 			path = HealthAppTests;
 			sourceTree = "<group>";
@@ -270,6 +276,7 @@
 				AAAAAAAAAAAAAAAAAAAAAA65 /* HealthRow.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA67 /* TagViews.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA57 /* TagSelectSection.swift in Sources */,
+				AAAAAAAAAAAAAAAAAAAAAA88 /* FoodFilter.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -281,6 +288,7 @@
 				AAAAAAAAAAAAAAAAAAAAAA82 /* CalendarLoadingTests.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA84 /* CalendarSlotTests.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA86 /* HealthViewModelTests.swift in Sources */,
+				AAAAAAAAAAAAAAAAAAAAAA90 /* FoodFilterTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

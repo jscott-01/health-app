@@ -6,22 +6,18 @@ struct ContentView: View {
     @State private var showingAdd = false
     @State private var selection = Set<Int>()
     @State private var manualEditMode: EditMode = .inactive
-    @State private var activeFilters = Set<String>()
-    @State private var activeTagFilters = Set<String>()
+    @State private var filter = FoodFilter()
     @State private var showingTagFilter = false
     @State private var showingBulkTag = false
     @State private var showingHelp = false
-    @State private var searchText = ""
     @State private var isSearching = false
     @State private var isCondensed = true
     @State private var isAlphabetical = false
     @State private var showRecordingSelectedOnly = false
-    @State private var savedActiveFilters = Set<String>()
-    @State private var savedActiveTagFilters = Set<String>()
-    @State private var savedSearchText = ""
-    @State private var preRecordingFilters = Set<String>()
-    @State private var preRecordingTagFilters = Set<String>()
-    @State private var preRecordingSearchText = ""
+    /// The filter to return to when reviewing the selection ends.
+    @State private var filterBeforeReview = FoodFilter()
+    /// The filter to return to when a recording session ends.
+    @State private var filterBeforeRecording = FoodFilter()
     @FocusState private var searchFocused: Bool
 
     /// True while foods can be picked for meal slots: either an explicit
@@ -74,21 +70,15 @@ struct ContentView: View {
     /// Stashes the current meal/tag/search filters and clears them so every
     /// selected item is visible, regardless of filter, while reviewing.
     private func enterReviewingSelectedOnly() {
-        savedActiveFilters = activeFilters
-        savedActiveTagFilters = activeTagFilters
-        savedSearchText = searchText
-        activeFilters.removeAll()
-        activeTagFilters.removeAll()
-        searchText = ""
+        filterBeforeReview = filter
+        filter = FoodFilter()
         showRecordingSelectedOnly = true
     }
 
     /// Restores whatever filters were in place before reviewing began.
     private func exitReviewingSelectedOnly() {
         guard showRecordingSelectedOnly else { return }
-        activeFilters = savedActiveFilters
-        activeTagFilters = savedActiveTagFilters
-        searchText = savedSearchText
+        filter = filterBeforeReview
         showRecordingSelectedOnly = false
     }
 
@@ -110,47 +100,13 @@ struct ContentView: View {
     }
 
     private var filteredHealths: [HealthItem] {
-        if isReviewingSelectedOnly {
-            var results = viewModel.healths.filter { coordinator.selectedFoodIDs.contains($0.id) }
-            if isAlphabetical {
-                results = results.sorted {
-                    $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
-                }
-            }
-            return results
+        let results = isReviewingSelectedOnly
+            ? viewModel.healths.filter { coordinator.selectedFoodIDs.contains($0.id) }
+            : viewModel.healths.filter(filter.matches)
+        guard isAlphabetical else { return results }
+        return results.sorted {
+            $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
         }
-        var results = viewModel.healths
-        if !activeFilters.isEmpty {
-            // Staple narrows the other selected meal-time filters (e.g. Dinner +
-            // Staple = starred dinners) rather than adding its own separate union,
-            // but alone still matches every staple regardless of meal time.
-            let mealFilters = activeFilters.subtracting(["Staple"])
-            let wantsStaple = activeFilters.contains("Staple")
-            results = results.filter { health in
-                let matchesMeal = mealFilters.isEmpty || (
-                    (mealFilters.contains("Breakfast") && health.breakfast) ||
-                    (mealFilters.contains("Lunch")     && health.lunch)     ||
-                    (mealFilters.contains("Dinner")    && health.dinner)    ||
-                    (mealFilters.contains("Snack")     && health.snack)
-                )
-                let matchesStaple = !wantsStaple || health.staple
-                return matchesMeal && matchesStaple
-            }
-        }
-        if !activeTagFilters.isEmpty {
-            results = results.filter { !activeTagFilters.isDisjoint(with: $0.tags) }
-        }
-        if !searchText.isEmpty {
-            results = results.filter {
-                $0.title.localizedCaseInsensitiveContains(searchText)
-            }
-        }
-        if isAlphabetical {
-            results = results.sorted {
-                $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
-            }
-        }
-        return results
     }
 
     private var availableTags: [String] {
@@ -165,25 +121,24 @@ struct ContentView: View {
                 Button {
                     showingTagFilter = true
                 } label: {
-                    Image(systemName: activeTagFilters.isEmpty ? "tag" : "tag.fill")
-                        .foregroundStyle(activeTagFilters.isEmpty ? Color.secondary : Color.blue)
+                    Image(systemName: filter.tags.isEmpty ? "tag" : "tag.fill")
+                        .foregroundStyle(filter.tags.isEmpty ? Color.secondary : Color.blue)
                         .font(.system(size: 16))
                         .expandedHitArea(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 5))
                 }
                 .buttonStyle(.plain)
                 .padding(.trailing, 6)
-                ForEach(["Breakfast","Lunch","Dinner","Snack"], id: \.self) { meal in
+                ForEach(FoodFilter.Meal.allCases, id: \.self) { meal in
                     Button {
-                        if activeFilters.contains(meal) { activeFilters.remove(meal) }
-                        else { activeFilters.insert(meal) }
+                        filter.toggle(meal)
                     } label: {
                         ZStack {
                             Circle()
-                                .fill(activeFilters.contains(meal) ? Color.green.opacity(0.75) : Color.gray.opacity(0.1))
+                                .fill(filter.meals.contains(meal) ? Color.green.opacity(0.75) : Color.gray.opacity(0.1))
                                 .frame(width: 28, height: 28)
-                            Text(String(meal.prefix(1)))
+                            Text(String(meal.rawValue.prefix(1)))
                                 .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(activeFilters.contains(meal) ? .white : Color.gray.opacity(0.5))
+                                .foregroundStyle(filter.meals.contains(meal) ? .white : Color.gray.opacity(0.5))
                         }
                     }
                     .buttonStyle(.plain)
@@ -192,21 +147,20 @@ struct ContentView: View {
                     .fill(Color.gray.opacity(0.25))
                     .frame(width: 1, height: 18)
                 Button {
-                    if activeFilters.contains("Staple") { activeFilters.remove("Staple") }
-                    else { activeFilters.insert("Staple") }
+                    filter.staplesOnly.toggle()
                 } label: {
                     ZStack {
                         Circle()
-                            .fill(activeFilters.contains("Staple") ? Color.yellow.opacity(0.85) : Color.gray.opacity(0.1))
+                            .fill(filter.staplesOnly ? Color.yellow.opacity(0.85) : Color.gray.opacity(0.1))
                             .frame(width: 28, height: 28)
                         Image(systemName: "star.fill")
                             .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(activeFilters.contains("Staple") ? .white : Color.gray.opacity(0.5))
+                            .foregroundStyle(filter.staplesOnly ? .white : Color.gray.opacity(0.5))
                     }
                 }
                 .buttonStyle(.plain)
-                if !activeFilters.isEmpty {
-                    Button("Clear") { activeFilters.removeAll() }
+                if filter.hasMealFilters {
+                    Button("Clear") { filter.clearMealFilters() }
                         .font(.caption)
                         .foregroundStyle(.blue)
                         .padding(.leading, 4)
@@ -257,7 +211,7 @@ struct ContentView: View {
                     withAnimation {
                         isSearching.toggle()
                         if isSearching { searchFocused = true }
-                        else { searchText = ""; searchFocused = false }
+                        else { filter.searchText = ""; searchFocused = false }
                     }
                 } label: {
                     Image(systemName: effectiveIsSearching ? "magnifyingglass.circle.fill" : "magnifyingglass")
@@ -277,14 +231,14 @@ struct ContentView: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
                 .font(.subheadline)
-            TextField("Search", text: $searchText)
+            TextField("Search", text: $filter.searchText)
                 .focused($searchFocused)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .disabled(isReviewingSelectedOnly)
-            if !searchText.isEmpty {
-                Button { searchText = "" } label: {
+            if !filter.searchText.isEmpty {
+                Button { filter.searchText = "" } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(.secondary)
                 }
@@ -329,8 +283,8 @@ struct ContentView: View {
                             filterBar
                             Divider()
                             if effectiveIsSearching { searchBar; Divider() }
-                            if !searchText.isEmpty {
-                                ContentUnavailableView.search(text: searchText)
+                            if !filter.searchText.isEmpty {
+                                ContentUnavailableView.search(text: filter.searchText)
                             } else {
                                 ContentUnavailableView(
                                     "No Matching Entries",
@@ -379,7 +333,7 @@ struct ContentView: View {
                             // Only while the list shows every food in stored
                             // order: positions in a filtered, searched or
                             // sorted list don't map onto the full one.
-                            .onMove(perform: (activeFilters.isEmpty && activeTagFilters.isEmpty && searchText.isEmpty && !isAlphabetical && !isRecordingSession) ? { from, to in
+                            .onMove(perform: (filter.isEmpty && !isAlphabetical && !isRecordingSession) ? { from, to in
                                 viewModel.move(from: from, to: to)
                             } : nil)
                         }
@@ -402,27 +356,23 @@ struct ContentView: View {
             // in the filter it would hide every food while the filter sheet,
             // which lists only tags in use, offered no way to untick it.
             .onChange(of: availableTags) { _, tags in
-                activeTagFilters.formIntersection(tags)
-                savedActiveTagFilters.formIntersection(tags)
-                preRecordingTagFilters.formIntersection(tags)
+                filter.tags.formIntersection(tags)
+                filterBeforeReview.tags.formIntersection(tags)
+                filterBeforeRecording.tags.formIntersection(tags)
             }
             .onChange(of: isRecordingSession) { _, active in
                 if active {
                     // Snapshots whatever filtering was in place before recording
                     // began, regardless of which tab started it, so any filter/tag/
                     // search changes made while recording get reverted once it ends.
-                    preRecordingFilters = activeFilters
-                    preRecordingTagFilters = activeTagFilters
-                    preRecordingSearchText = searchText
+                    filterBeforeRecording = filter
                     return
                 }
                 exitReviewingSelectedOnly()
                 // Restored without animation: animating the resulting List diff at
                 // the exact instant the tab switches away is what reintroduced a
                 // brief flash of the native delete accessory next to each row.
-                activeFilters = preRecordingFilters
-                activeTagFilters = preRecordingTagFilters
-                searchText = preRecordingSearchText
+                filter = filterBeforeRecording
                 withAnimation {
                     isSearching = false
                     searchFocused = false
@@ -559,8 +509,8 @@ struct ContentView: View {
                 AddHealthView(availableTags: availableTags) { item in await viewModel.addHealth(item) }
             }
             .sheet(isPresented: $showingTagFilter) {
-                TagFilterView(viewModel: viewModel, selectedTags: activeTagFilters) { newSelection in
-                    activeTagFilters = newSelection
+                TagFilterView(viewModel: viewModel, selectedTags: filter.tags) { newSelection in
+                    filter.tags = newSelection
                 }
             }
             .sheet(isPresented: $showingBulkTag) {

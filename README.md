@@ -22,7 +22,7 @@ All screenshots use sample data.
 | :---: | :---: | :---: |
 | <img src="docs/screenshots/food-list-condensed.png" width="240" alt="Condensed food list of items and combos"> | <img src="docs/screenshots/food-list.png" width="240" alt="Expanded food list with nutrition, meal badges, and favorites"> | <img src="docs/screenshots/combo.png" width="240" alt="Combo detail with nutrition, servings, and ingredients"> |
 
-### Adding and editing
+### Adding and editing foods
 
 | New item | New combo | Generate with AI | Editing a combo |
 | :---: | :---: | :---: | :---: |
@@ -31,22 +31,22 @@ All screenshots use sample data.
 ## Features
 
 - **Food list:** items (single foods) and combos (recipes) with nutrition,
-  links, and tags, filterable by tag, meal, or favorite.
+  links, and tags, filterable by tag, meal, or favorite
 - **Weekly meal calendar:** assign foods to meal slots, then drag, copy,
-  paste, undo, and redo.
+  paste, undo, and redo
 - **One-off meals:** a name and nutrition estimate from a description or
-  photo.
-- **Recipe generation:** from a description, a recipe page, a video link, or
-  a photo. Saved recipes can be edited with AI.
+  photo
+- **AI recipe generation and editing:** generate from a description, a recipe
+  page, a video link, or a photo; edit with a typed instruction
 - **Nutrition estimates:** calories, fat, protein, carbs, fiber, and sugar
-  for a list of ingredients.
+  for a list of ingredients
 
 ## Stack
 
-- **App:** SwiftUI, iOS 17+, no third-party dependencies.
-- **Server:** FastAPI, SQLModel, and SQLite, with a pytest suite.
+- **App:** SwiftUI, iOS 17+, no third-party dependencies
+- **Server:** FastAPI, SQLModel, and SQLite, with a pytest suite
 - **AI:** the Anthropic API, called from the server and rate-limited per
-  client.
+  client
 
 ## Design decisions
 

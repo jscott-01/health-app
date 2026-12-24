@@ -200,6 +200,9 @@ struct CalendarView: View {
                     syncErrorBanner(syncError)
                 }
                 mealsGrid
+                    .disabled(!isWeekLoaded)
+                    .opacity(isWeekLoaded ? 1 : 0.35)
+                    .overlay { weekLoadingOverlay }
                 if coordinator.isEditingCalendar {
                     addFoodBar
                 }

@@ -88,8 +88,13 @@ final class MealPlanningCoordinator: ObservableObject {
     /// Loaded range, start-of-day inclusive to exclusive. Nil until the first
     /// successful fetch; saves are skipped until then so a failed load can
     /// never overwrite stored data with an empty window.
-    private var loadedRangeStart: Date?
-    private var loadedRangeEnd: Date?
+    @Published private var loadedRangeStart: Date?
+    @Published private var loadedRangeEnd: Date?
+    /// True while the requested week's window is being fetched.
+    @Published private(set) var isLoadingWindow = false
+    /// Counts local edits, so a load can tell that one was made while its
+    /// fetch was out and the fetched data predates it.
+    private var editRevision = 0
     /// True while server data is being applied to the dictionaries, so the
     /// didSet save hooks don't echo a fetch straight back as a save.
     private var isApplyingRemoteData = false
@@ -117,6 +122,14 @@ final class MealPlanningCoordinator: ObservableObject {
         return formatter
     }()
 
+    /// Whether a day's stored meals are loaded. Until they are, the grid can't
+    /// show what the day holds, and an edit there would be dropped when the
+    /// window arrives, so nothing on it may be selected or changed.
+    func isLoaded(_ date: Date) -> Bool {
+        guard let start = loadedRangeStart, let end = loadedRangeEnd else { return false }
+        return date >= start && date < end
+    }
+
     /// Fetches the window around the given week start if the visible week
     /// isn't already comfortably inside the loaded range. Called on calendar
     /// appear and on week navigation; a no-op while the buffer still covers
@@ -132,8 +145,10 @@ final class MealPlanningCoordinator: ObservableObject {
            let innerStart = calendar.date(byAdding: .day, value: 7, to: start),
            let innerEnd = calendar.date(byAdding: .day, value: -7, to: end),
            visibleStart >= innerStart, visibleEnd <= innerEnd {
+            isLoadingWindow = false
             return
         }
+        isLoadingWindow = true
 
         // Unsent edits belong to the outgoing window; land them before its
         // rows are replaced. If they can't be saved, the loaded window is the
@@ -143,10 +158,12 @@ final class MealPlanningCoordinator: ObservableObject {
         guard !hasPendingChanges else {
             deferredWeekStart = visibleStart
             syncError = "Meal changes couldn't be saved, so this week hasn't loaded yet — will retry."
+            isLoadingWindow = false
             scheduleSaveRetry()
             return
         }
 
+        let revision = editRevision
         guard let start = calendar.date(byAdding: .day, value: -7 * Self.bufferWeeks, to: visibleStart),
               let end = calendar.date(byAdding: .day, value: 7 * (Self.bufferWeeks + 1), to: visibleStart)
         else { return }
@@ -157,9 +174,19 @@ final class MealPlanningCoordinator: ObservableObject {
                 end: Self.dayFormatter.string(from: end)
             )
             guard requestedWeekStart == visibleStart else { return }
+            // The loaded window stays editable while a new one is fetched.
+            // An edit made meanwhile is missing from this reply, so save it
+            // and fetch again rather than replacing it.
+            guard editRevision == revision else {
+                await loadCalendarWindow(around: weekStart)
+                return
+            }
             apply(window, start: start, end: end)
+            isLoadingWindow = false
             syncError = nil
         } catch {
+            guard requestedWeekStart == visibleStart else { return }
+            isLoadingWindow = false
             // Keep whatever is loaded; with no successful fetch for this
             // range, saves stay disabled rather than risking data loss.
             syncError = "Couldn't load calendar data."
@@ -203,6 +230,7 @@ final class MealPlanningCoordinator: ObservableObject {
 
     private func scheduleSave() {
         guard !isApplyingRemoteData, loadedRangeStart != nil else { return }
+        editRevision += 1
         hasPendingChanges = true
         saveTask?.cancel()
         saveTask = Task { [weak self] in
@@ -359,6 +387,7 @@ final class MealPlanningCoordinator: ObservableObject {
     }
 
     func toggleSlot(_ key: MealSlotKey) {
+        guard isLoaded(key.date) else { return }
         if selectedSlots.contains(key) {
             selectedSlots.remove(key)
         } else {
@@ -370,6 +399,7 @@ final class MealPlanningCoordinator: ObservableObject {
     /// the group unless all of them are already selected, in which case the
     /// group is deselected.
     func toggleGroup(_ keys: [MealSlotKey]) {
+        guard keys.allSatisfy({ isLoaded($0.date) }) else { return }
         let keySet = Set(keys)
         if keySet.isSubset(of: selectedSlots) {
             selectedSlots.subtract(keySet)

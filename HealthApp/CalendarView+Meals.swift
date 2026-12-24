@@ -9,8 +9,12 @@ extension CalendarView {
         coordinator.slotCounts[Calendar.current.startOfDay(for: date)] ?? 4
     }
 
+    /// False until the visible week's stored meals have been fetched. The
+    /// grid is dimmed and inert until then.
+    var isWeekLoaded: Bool { weekDates.allSatisfy(coordinator.isLoaded) }
+
     func addSlotForAllDays() {
-        guard mealColumnCount < CalendarView.maxMealColumns else { return }
+        guard isWeekLoaded, mealColumnCount < CalendarView.maxMealColumns else { return }
         coordinator.snapshotCalendarState()
         for date in weekDates {
             let key = Calendar.current.startOfDay(for: date)
@@ -26,7 +30,7 @@ extension CalendarView {
     }
 
     func removeSlotForAllDays() {
-        guard mealColumnCount > 1 else { return }
+        guard isWeekLoaded, mealColumnCount > 1 else { return }
         coordinator.snapshotCalendarState()
         let removedIndex = mealColumnCount - 1
         for date in weekDates {
@@ -50,6 +54,7 @@ extension CalendarView {
     @discardableResult
     func moveSlotFoods(from source: MealSlotKey, to target: MealSlotKey) -> Bool {
         guard source != target,
+              coordinator.isLoaded(source.date), coordinator.isLoaded(target.date),
               coordinator.assignments[source] != nil || coordinator.assignments[target] != nil ||
               coordinator.slotEntries[source] != nil || coordinator.slotEntries[target] != nil
         else { return false }
@@ -97,7 +102,7 @@ extension CalendarView {
         .onTapGesture {
             if isSelectionEnabled {
                 toggleSlotSelection(for: date, index: slotIndex)
-            } else {
+            } else if isWeekLoaded {
                 // The read-only grid shows only a count, so a tap
                 // opens the slot: what it holds, and a way to add to it.
                 viewingSlot = key
@@ -434,7 +439,11 @@ extension CalendarView {
     }
 
     var undoRedoControls: some View {
-        HStack(spacing: 22) {
+        // The history belongs to the loaded window, so on a week that isn't
+        // loaded an undo would change meals that are off screen.
+        let canUndo = coordinator.canUndoCalendar && isWeekLoaded
+        let canRedo = coordinator.canRedoCalendar && isWeekLoaded
+        return HStack(spacing: 22) {
             Button {
                 withAnimation { coordinator.undoCalendar() }
             } label: {
@@ -444,16 +453,16 @@ extension CalendarView {
             // Neutral tint sets undo/redo apart from the blue action
             // buttons; explicit dimming because the fixed foregroundStyle
             // masks the automatic disabled state.
-            .foregroundStyle(coordinator.canUndoCalendar ? Color.primary : Color.primary.opacity(0.3))
-            .disabled(!coordinator.canUndoCalendar)
+            .foregroundStyle(canUndo ? Color.primary : Color.primary.opacity(0.3))
+            .disabled(!canUndo)
             Button {
                 withAnimation { coordinator.redoCalendar() }
             } label: {
                 Image(systemName: "arrow.uturn.forward")
                     .font(.system(size: 16, weight: .semibold))
             }
-            .foregroundStyle(coordinator.canRedoCalendar ? Color.primary : Color.primary.opacity(0.3))
-            .disabled(!coordinator.canRedoCalendar)
+            .foregroundStyle(canRedo ? Color.primary : Color.primary.opacity(0.3))
+            .disabled(!canRedo)
         }
     }
 
@@ -589,6 +598,29 @@ extension CalendarView {
                 ("hand.tap", "Tap a meal slot to add or change food"),
                 ("hand.tap", "Tap Edit to select multiple slots"),
             ])
+    }
+
+    /// Covers the grid while the visible week isn't loaded: a spinner during
+    /// the fetch, or a way to try again once it has failed. The sync banner
+    /// above gives the reason.
+    @ViewBuilder
+    var weekLoadingOverlay: some View {
+        if !isWeekLoaded {
+            if coordinator.isLoadingWindow {
+                ProgressView("Loading…")
+            } else {
+                VStack(spacing: 12) {
+                    Text("This week hasn\u{2019}t loaded")
+                        .font(.headline)
+                    Button("Try Again") {
+                        Task { await coordinator.loadCalendarWindow(around: currentWeekStart) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .padding(20)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+        }
     }
 
     /// The week grid: day labels pinned on the left, meal columns scrolling

@@ -292,6 +292,10 @@ struct CalendarView: View {
             // the stored window around the visible week (a no-op while the
             // already-loaded buffer still covers it).
             .task(id: currentWeekStart) {
+                // A no-op once the foods are loaded. After a failed first
+                // load this retries along with the window, so the day
+                // totals don't stay at zero until the Food tab is opened.
+                await viewModel.loadHealthIfNeeded()
                 await coordinator.loadCalendarWindow(around: currentWeekStart)
             }
             .onChange(of: currentWeekStart) { _, _ in
@@ -323,10 +327,12 @@ struct CalendarView: View {
                         coordinator.pendingRecordingSlot = nil
                         coordinator.selectedSlots = [slot]
                     }
-                } else if autoEnteredEditForRecording {
-                    // Dismissing an auto-entered recording session ends the
-                    // recording too — otherwise the flow would linger with
-                    // no visible way to complete it.
+                } else if autoEnteredEditForRecording || coordinator.isActive {
+                    // Leaving Edit ends any recording too, whether Edit was
+                    // auto-entered for it or it was started from this tab's
+                    // Add Food button. Otherwise the flow lingers with no
+                    // visible way to complete it: the slots stay selectable
+                    // under the read-only toolbar.
                     autoEnteredEditForRecording = false
                     coordinator.cancel()
                 }

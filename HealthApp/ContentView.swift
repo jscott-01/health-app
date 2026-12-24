@@ -301,6 +301,19 @@ struct ContentView: View {
             Group {
                 if viewModel.isLoading && viewModel.healths.isEmpty {
                     ProgressView("Loading…")
+                } else if !viewModel.hasLoaded {
+                    // A failed load, not an empty library: saying "No
+                    // Entries" here would invite re-adding foods that are
+                    // still on the server.
+                    ContentUnavailableView {
+                        Label("Couldn\u{2019}t Load Foods", systemImage: "wifi.exclamationmark")
+                    } description: {
+                        Text("Check that the server is running, then try again.")
+                    } actions: {
+                        Button("Try Again") {
+                            Task { await viewModel.loadHealth() }
+                        }
+                    }
                 } else if viewModel.healths.isEmpty {
                     ContentUnavailableView(
                         "No Entries",

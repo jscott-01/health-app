@@ -1,0 +1,43 @@
+name: iOS tests
+
+# Separate from the backend tests so it can run only when the app changes:
+# macOS minutes use up a private repo's allowance much faster than Linux ones.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "HealthApp/**"
+      - "HealthAppTests/**"
+      - "HealthApp.xcodeproj/**"
+      - "Signing.xcconfig"
+      - ".github/workflows/ios-tests.yml"
+  pull_request:
+    paths:
+      - "HealthApp/**"
+      - "HealthAppTests/**"
+      - "HealthApp.xcodeproj/**"
+      - "Signing.xcconfig"
+      - ".github/workflows/ios-tests.yml"
+
+permissions:
+  contents: read
+
+# A newer push replaces a run still in progress.
+concurrency:
+  group: ios-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      # The tests answer every request with a fake server, so they need no
+      # backend and no API key. The simulator needs no signing team.
+      - name: Run tests
+        run: >
+          xcodebuild test
+          -project HealthApp.xcodeproj
+          -scheme HealthApp
+          -destination 'platform=iOS Simulator,name=iPhone 17 Pro'

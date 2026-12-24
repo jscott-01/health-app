@@ -250,18 +250,43 @@ def test_one_malformed_ingredient_does_not_discard_the_rest(client, monkeypatch)
         ],
         "instructions": ["Chop", 7, None, "Simmer"],
     })
-    for response in (generate(client), edit(client)):
-        body = response.json()
-        assert response.status_code == 200
-        assert [item["name"] for item in body["combo_items"]] == ["carrot", "stock"]
-        assert body["instructions"] == ["Chop", "Simmer"]
-    assert generate(client).json()["title"] == ""
+    response = generate(client)
+    body = response.json()
+    assert response.status_code == 200
+    assert [item["name"] for item in body["combo_items"]] == ["carrot", "stock"]
+    assert body["instructions"] == ["Chop", "Simmer"]
+    assert body["title"] == ""
 
 
 def test_wrongly_typed_lists_become_empty(client, monkeypatch):
     stub_claude(monkeypatch, {"combo_items": "carrot, onion", "instructions": {"1": "Chop"}})
+    body = generate(client).json()
+    assert body["combo_items"] == []
+    assert body["instructions"] == []
+
+
+@pytest.mark.parametrize("combo_items", [
+    [],                                               # every ingredient gone
+    "egg, milk",                                      # not a list
+    [{"name": "egg", "quantity": "4"}, {"quantity": "1 cup"}],  # one entry malformed
+])
+def test_edit_rejects_a_reply_that_would_lose_ingredients(client, monkeypatch, combo_items):
+    """An edit hands back the user's whole recipe, so unlike generate it
+    can't skip what it can't read: that would delete existing ingredients."""
+    stub_claude(monkeypatch, {"combo_items": combo_items, "instructions": ["Whisk"]})
+    response = edit(client)
+    assert response.status_code == 502
+    assert "unexpected format" in response.json()["detail"]
+
+
+def test_edit_returns_a_well_formed_reply(client, monkeypatch):
+    stub_claude(monkeypatch, {
+        "combo_items": [{"name": "egg", "quantity": "4"}],
+        "instructions": ["Whisk", 7, "Fry"],
+    })
     body = edit(client).json()
-    assert body == {"combo_items": [], "instructions": []}
+    assert body["combo_items"][0]["quantity"] == "4"
+    assert body["instructions"] == ["Whisk", "Fry"]
 
 
 @pytest.mark.parametrize("reply", [

@@ -608,6 +608,9 @@ private struct HealthItemForm: View {
     /// nutrition-blank so Estimate re-queries just those — which also covers a serving-size
     /// change, since scaling invalidates every quantity's pairing at once.
     private func applyComboEdit(_ result: ComboEditResponse) {
+        // The server rejects an edit that comes back without ingredients;
+        // this keeps the existing list if one ever gets through anyway.
+        guard !result.comboItems.isEmpty else { return }
         let previousByPairing = Dictionary(
             draft.comboList.items.map { ($0.pairingKey, $0) },
             uniquingKeysWith: { first, _ in first }

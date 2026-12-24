@@ -199,6 +199,19 @@ def _parse_combo_items(raw) -> list[ComboItem]:
     return items
 
 
+def _parse_edited_combo_items(raw, had_items: bool) -> list[ComboItem]:
+    """The ingredient list from an edit reply, or a 502. Stricter than
+    `_parse_combo_items`: an edit returns the user's whole existing recipe,
+    so skipping a malformed entry would silently delete an ingredient, and
+    an empty or missing list would delete them all."""
+    if not isinstance(raw, list):
+        raise HTTPException(status_code=502, detail=BAD_SHAPE_DETAIL)
+    items = _parse_combo_items(raw)
+    if len(items) != len(raw) or (had_items and not items):
+        raise HTTPException(status_code=502, detail=BAD_SHAPE_DETAIL)
+    return items
+
+
 def _parse_instructions(raw) -> list[str]:
     return [step for step in raw if isinstance(step, str)] if isinstance(raw, list) else []
 
@@ -715,6 +728,8 @@ def edit_combo(payload: ComboEditRequest):
     )
 
     return ComboEditResponse(
-        combo_items=_parse_combo_items(parsed.get("combo_items")),
+        combo_items=_parse_edited_combo_items(
+            parsed.get("combo_items"), had_items=bool(payload.combo_items)
+        ),
         instructions=_parse_instructions(parsed.get("instructions")),
     )

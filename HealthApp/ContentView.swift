@@ -355,7 +355,10 @@ struct ContentView: View {
                                 let ids = Set(offsets.map { filteredHealths[$0].id })
                                 Task { await viewModel.deleteByIDs(ids) }
                             } : nil)
-                            .onMove(perform: (activeFilters.isEmpty && !isAlphabetical && !isRecordingSession) ? { from, to in
+                            // Only while the list shows every food in stored
+                            // order: positions in a filtered, searched or
+                            // sorted list don't map onto the full one.
+                            .onMove(perform: (activeFilters.isEmpty && activeTagFilters.isEmpty && searchText.isEmpty && !isAlphabetical && !isRecordingSession) ? { from, to in
                                 viewModel.move(from: from, to: to)
                             } : nil)
                         }

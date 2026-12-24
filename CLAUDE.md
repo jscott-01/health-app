@@ -5,7 +5,7 @@ SwiftUI iOS app plus a FastAPI backend for tracking food items, combos (recipes)
 ## Layout
 
 - `backend/`: FastAPI + SQLModel + SQLite (`health.db`).
-  - Run: `uvicorn main:app --reload --host 0.0.0.0 --port 8000`. A dev server is often already running, so check `ps aux | grep uvicorn` before starting another. With `--reload`, edits to `database.py` and `models.py` apply on save.
+  - Run: `uvicorn main:app --reload --host 127.0.0.1 --port 8000`. Use `--host 0.0.0.0` only for a physical iPhone on a trusted network, because the API has no authentication. A dev server is often already running, so check `ps aux | grep uvicorn` before starting another. With `--reload`, edits to `database.py` and `models.py` apply on save.
   - Tests: `cd backend && .venv/bin/python -m pytest`. `tests/conftest.py` swaps `database.engine` to a temp file, and Claude is stubbed.
 - `HealthApp/` + `HealthApp.xcodeproj`: SwiftUI app targeting iOS 17, bundle ID `com.example.HealthApp`. The simulator reaches the backend at `http://127.0.0.1:8000` (see `APIService.swift`).
 - `HealthAppTests/`: XCTest unit tests, run inside the app on a simulator.

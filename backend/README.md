@@ -10,14 +10,17 @@ cd backend
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
+uvicorn main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 - Interactive docs: http://127.0.0.1:8000/docs
 - Status check: http://127.0.0.1:8000/status
 
-`--host 0.0.0.0` is important if you want to hit the API from a physical iPhone
-(the simulator can use `127.0.0.1` directly).
+`--host 127.0.0.1` keeps the server reachable from this Mac only, which is all
+the simulator needs. To use a physical iPhone, start it with `--host 0.0.0.0`
+and set `baseURL` in `HealthApp/APIService.swift` to the Mac's LAN address.
+There are no accounts, so anyone on the same network can then read and change
+the data: do that only on a network you trust.
 
 The AI endpoints need `ANTHROPIC_API_KEY` in `backend/.env`. `AI_BURST_LIMIT`
 (per minute, default 10) and `AI_DAILY_LIMIT` (per UTC day, default 100) cap

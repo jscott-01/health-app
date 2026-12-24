@@ -98,6 +98,12 @@ final class MealPlanningCoordinator: ObservableObject {
     /// Consecutive save failures. The banner only appears from the second
     /// one on — a lone blip gets a silent automatic retry instead.
     private var saveFailureStreak = 0
+    /// The week most recently asked for, so a slower, superseded load can
+    /// tell that it no longer applies.
+    private var requestedWeekStart: Date?
+    /// A week whose load is on hold because the outgoing window's edits
+    /// couldn't be saved. Loaded as soon as a save succeeds.
+    private var deferredWeekStart: Date?
 
     /// How far the loaded window extends past the visible week on each side.
     private static let bufferWeeks = 2
@@ -119,6 +125,8 @@ final class MealPlanningCoordinator: ObservableObject {
         let calendar = Calendar.current
         let visibleStart = calendar.startOfDay(for: weekStart)
         guard let visibleEnd = calendar.date(byAdding: .day, value: 7, to: visibleStart) else { return }
+        requestedWeekStart = visibleStart
+        deferredWeekStart = nil
 
         if let start = loadedRangeStart, let end = loadedRangeEnd,
            let innerStart = calendar.date(byAdding: .day, value: 7, to: start),
@@ -128,8 +136,16 @@ final class MealPlanningCoordinator: ObservableObject {
         }
 
         // Unsent edits belong to the outgoing window; land them before its
-        // rows are replaced.
+        // rows are replaced. If they can't be saved, the loaded window is the
+        // only copy, so it stays put and this load waits for a save to work.
         await flushPendingSave()
+        guard requestedWeekStart == visibleStart else { return }
+        guard !hasPendingChanges else {
+            deferredWeekStart = visibleStart
+            syncError = "Meal changes couldn't be saved, so this week hasn't loaded yet — will retry."
+            scheduleSaveRetry()
+            return
+        }
 
         guard let start = calendar.date(byAdding: .day, value: -7 * Self.bufferWeeks, to: visibleStart),
               let end = calendar.date(byAdding: .day, value: 7 * (Self.bufferWeeks + 1), to: visibleStart)
@@ -140,6 +156,7 @@ final class MealPlanningCoordinator: ObservableObject {
                 start: Self.dayFormatter.string(from: start),
                 end: Self.dayFormatter.string(from: end)
             )
+            guard requestedWeekStart == visibleStart else { return }
             apply(window, start: start, end: end)
             syncError = nil
         } catch {
@@ -199,11 +216,18 @@ final class MealPlanningCoordinator: ObservableObject {
     /// backgrounds — the debounce window is otherwise lost if iOS kills
     /// the process, and the server would resurrect the pre-edit state on
     /// next launch.
+    ///
+    /// A save already in flight is cancelled and waited for first: it marks
+    /// its edits pending again, so they are re-sent here. The save runs in
+    /// its own task so a view going away can't cancel it midway.
     func flushPendingSave() async {
-        saveTask?.cancel()
-        if hasPendingChanges {
-            await saveLoadedWindow()
-        }
+        let running = saveTask
+        running?.cancel()
+        await running?.value
+        guard hasPendingChanges else { return }
+        let save = Task { await saveLoadedWindow() }
+        saveTask = save
+        await save.value
     }
 
     private func saveLoadedWindow() async {
@@ -234,24 +258,41 @@ final class MealPlanningCoordinator: ObservableObject {
             ))
             saveFailureStreak = 0
             syncError = nil
+            if let week = deferredWeekStart {
+                deferredWeekStart = nil
+                // A separate task: the load flushes, which cancels and waits
+                // for the save task this may be running in.
+                Task { await loadCalendarWindow(around: week) }
+            }
         } catch {
             // Marked dirty again so the next edit (or window change) retries.
             hasPendingChanges = true
+            // Cancelled by a newer edit or a flush, which sends these edits
+            // itself: not a failure, and its save must not be replaced.
+            guard !Task.isCancelled else { return }
             saveFailureStreak += 1
             print("Calendar save failed: \(error)")
-            if saveFailureStreak == 1 {
-                // Transient blips (backend waking, brief network drop) heal
-                // on retry; hold the banner until a second miss proves it's
-                // a real outage.
-                saveTask?.cancel()
-                saveTask = Task { [weak self] in
-                    try? await Task.sleep(nanoseconds: 4_000_000_000)
-                    guard !Task.isCancelled else { return }
-                    await self?.saveLoadedWindow()
-                }
-            } else {
+            // Transient blips (backend waking, brief network drop) heal on
+            // retry; hold the banner until a second miss proves it's a real
+            // outage. While a week is waiting to load, keep retrying: there
+            // may be no further edit to trigger the next attempt.
+            if saveFailureStreak == 1 || deferredWeekStart != nil {
+                scheduleSaveRetry()
+            }
+            if saveFailureStreak > 1 {
                 syncError = "Meal changes couldn't be saved — will retry."
             }
+        }
+    }
+
+    /// Quick after a first failure, slower once it looks like an outage.
+    private func scheduleSaveRetry() {
+        let delay: UInt64 = saveFailureStreak <= 1 ? 4_000_000_000 : 15_000_000_000
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: delay)
+            guard !Task.isCancelled else { return }
+            await self?.saveLoadedWindow()
         }
     }
 

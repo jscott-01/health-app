@@ -351,7 +351,12 @@ struct ContentView: View {
                                     }
                                 }
                             }
-                            .onDelete(perform: effectiveEditMode == .inactive ? { offsets in
+                            // Off for the whole recording session, not just while
+                            // this tab is in edit mode: a row that is still
+                            // deletable at the moment the list enters edit mode
+                            // (Add Food from the calendar) keeps a red delete
+                            // button beside its selection circle.
+                            .onDelete(perform: (effectiveEditMode == .inactive && !isRecordingSession) ? { offsets in
                                 let ids = Set(offsets.map { filteredHealths[$0].id })
                                 Task { await viewModel.deleteByIDs(ids) }
                             } : nil)

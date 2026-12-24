@@ -327,12 +327,17 @@ struct CalendarView: View {
                         coordinator.pendingRecordingSlot = nil
                         coordinator.selectedSlots = [slot]
                     }
-                } else if autoEnteredEditForRecording || coordinator.isActive {
+                } else {
                     // Leaving Edit ends any recording too, whether Edit was
                     // auto-entered for it or it was started from this tab's
                     // Add Food button. Otherwise the flow lingers with no
                     // visible way to complete it: the slots stay selectable
                     // under the read-only toolbar.
+                    //
+                    // Done even when no recording is running: foods ticked
+                    // in the Food tab during this session and never added
+                    // would otherwise stay selected, and the next session's
+                    // Add Food would assign them without showing the list.
                     autoEnteredEditForRecording = false
                     coordinator.cancel()
                 }

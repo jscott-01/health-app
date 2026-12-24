@@ -547,6 +547,8 @@ private struct MealEntryForm: View {
             Section("Name") {
                 TextField("Name", text: $name)
                     .autocorrectionDisabled()
+                    // Matches the food form's title field.
+                    .textInputAutocapitalization(.never)
             }
             Section("Nutrition") {
                 NutritionFieldGrid(values: $macros)

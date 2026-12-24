@@ -66,6 +66,7 @@ curl -X POST http://127.0.0.1:8000/health \
 
 - `main.py` — app setup, CORS, router registration
 - `routers/` — `health`, `calendar`, `ai`
+- `recipe_sources.py` — reads recipe text from web pages and video captions
 - `models.py` — SQLModel tables + request/response schemas
 - `database.py` — engine, startup migrations, daily backup, per-request session
 - `tests/` — pytest suite

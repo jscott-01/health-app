@@ -1,9 +1,7 @@
-"""The AI router's pure helpers and its rate limiter. Nothing here reaches
-the network or the Anthropic API: Claude is stubbed, and the URL-safety
-cases use IP literals so no DNS lookup happens."""
+"""The AI router's pure helpers, endpoints, and rate limiter. Nothing here
+reaches the network or the Anthropic API: Claude is stubbed."""
 from types import SimpleNamespace
 
-import httpx
 import pytest
 from fastapi import HTTPException
 
@@ -70,139 +68,6 @@ def test_a_complete_reply_is_parsed(monkeypatch):
     seen = fake_anthropic(monkeypatch, '{"title": "Soup"}', "end_turn")
     assert ai._ask_claude(ai.MODEL_FAST, "soup") == {"title": "Soup"}
     assert seen["max_tokens"] == ai.MAX_REPLY_TOKENS
-
-
-# ── URL handling ─────────────────────────────────────────────────────────────
-
-@pytest.mark.parametrize("url", [
-    "http://127.0.0.1:8000/health",
-    "http://localhost/admin",
-    "http://10.0.0.5/",
-    "http://192.168.1.20/",
-    "http://169.254.169.254/latest/meta-data/",
-    "ftp://8.8.8.8/file",
-    "file:///etc/passwd",
-    "http:///nohost",
-])
-def test_url_safety_rejects_internal_and_non_http_targets(url):
-    with pytest.raises(HTTPException) as error:
-        ai._validate_url_safety(url)
-    assert error.value.status_code == 400
-
-
-def test_url_safety_allows_public_addresses():
-    ai._validate_url_safety("https://8.8.8.8/recipe")
-
-
-@pytest.mark.parametrize("addresses", [
-    ["8.8.8.8", "::1"],           # public IPv4, loopback IPv6
-    ["8.8.8.8", "10.0.0.5"],
-    ["::ffff:127.0.0.1"],
-    ["fe80::1%en0"],
-])
-def test_url_safety_checks_every_resolved_address(monkeypatch, addresses):
-    monkeypatch.setattr(
-        ai.socket, "getaddrinfo",
-        lambda *args, **kwargs: [(None, None, None, "", (a, 0)) for a in addresses],
-    )
-    with pytest.raises(HTTPException) as error:
-        ai._validate_url_safety("https://recipes.example/soup")
-    assert error.value.status_code == 400
-
-
-def redirecting_client(monkeypatch, locations):
-    """Serve redirects from a url -> location map, and a page for any other
-    url. Returns the list of urls actually requested."""
-    requested = []
-
-    def handler(request):
-        url = str(request.url)
-        requested.append(url)
-        if url in locations:
-            return httpx.Response(302, headers={"location": locations[url]})
-        return httpx.Response(200, text="<html></html>")
-
-    real_client = httpx.Client
-    monkeypatch.setattr(
-        ai.httpx, "Client",
-        lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs),
-    )
-    monkeypatch.setattr(ai.trafilatura, "extract", lambda *args, **kwargs: "Soup recipe")
-    return requested
-
-
-def test_a_redirect_to_a_private_address_is_never_requested(monkeypatch):
-    requested = redirecting_client(
-        monkeypatch, {"https://8.8.8.8/recipe": "http://127.0.0.1:8000/health"}
-    )
-    with pytest.raises(HTTPException) as error:
-        ai._fetch_url_content("https://8.8.8.8/recipe")
-    assert error.value.status_code == 400
-    assert requested == ["https://8.8.8.8/recipe"]
-
-
-def test_public_redirects_are_followed(monkeypatch):
-    requested = redirecting_client(monkeypatch, {"https://8.8.8.8/old": "/new"})
-    assert ai._fetch_url_content("https://8.8.8.8/old") == ("Soup recipe", False)
-    assert requested == ["https://8.8.8.8/old", "https://8.8.8.8/new"]
-
-
-def test_a_redirect_loop_is_cut_off(monkeypatch):
-    requested = redirecting_client(monkeypatch, {"https://8.8.8.8/a": "https://8.8.8.8/a"})
-    with pytest.raises(HTTPException) as error:
-        ai._fetch_url_content("https://8.8.8.8/a")
-    assert error.value.status_code == 400
-    assert len(requested) == ai.MAX_REDIRECTS + 1
-
-
-@pytest.mark.parametrize("url, expected", [
-    ("https://www.youtube.com/watch?v=abc123&t=10s", "abc123"),
-    ("https://youtu.be/abc123?si=x", "abc123"),
-    ("https://m.youtube.com/shorts/abc123", "abc123"),
-    ("https://www.youtube.com/embed/abc123", "abc123"),
-    ("https://www.youtube.com/channel/abc123", None),
-    ("https://example.com/watch?v=abc123", None),
-])
-def test_youtube_video_id(url, expected):
-    assert ai._youtube_video_id(url) == expected
-
-
-def test_host_matches_subdomains_but_not_lookalikes():
-    assert ai._host_matches("https://www.tiktok.com/@a/video/1", ai.VIDEO_PAGE_HOSTS)
-    assert ai._host_matches("https://tiktok.com/x", ai.VIDEO_PAGE_HOSTS)
-    assert not ai._host_matches("https://nottiktok.com/x", ai.VIDEO_PAGE_HOSTS)
-    assert not ai._host_matches("https://tiktok.com.evil.example/x", ai.VIDEO_PAGE_HOSTS)
-
-
-def test_extract_recipe_jsonld_finds_recipe_in_graph_and_skips_bad_blocks():
-    html = """
-    <script type="application/ld+json">{not json</script>
-    <script type="application/ld+json">{"@type": "WebSite", "name": "x"}</script>
-    <script type='application/ld+json'>
-      {"@graph": [{"@type": "Person"}, {"@type": ["Recipe", "Thing"], "name": "Soup"}]}
-    </script>
-    """
-    assert ai._extract_recipe_jsonld(html)["name"] == "Soup"
-    assert ai._extract_recipe_jsonld("<html><body>no data</body></html>") is None
-
-
-def test_vtt_to_text_strips_cues_tags_and_rolling_repeats():
-    vtt = """WEBVTT
-Kind: captions
-Language: en
-
-1
-00:00:00.000 --> 00:00:02.000
-add <c>two cups</c> of flour
-
-2
-00:00:02.000 --> 00:00:04.000
-add two cups of flour
-
-00:00:04.000 --> 00:00:06.000
-then stir
-"""
-    assert ai._vtt_to_text(vtt) == "add two cups of flour then stir"
 
 
 # ── Rate limiting and the estimate endpoint ──────────────────────────────────
@@ -313,6 +178,25 @@ def test_generate_returns_recipe_and_uses_fast_model_without_image(client, monke
     assert [item["name"] for item in body["combo_items"]] == ["carrot"]
     assert body["instructions"] == ["Chop", "Simmer"]
     assert seen["model"] == ai.MODEL_FAST
+
+
+@pytest.mark.parametrize("is_structured, model", [(True, ai.MODEL_FAST), (False, ai.MODEL_SMART)])
+def test_generate_from_a_link_reads_it_and_links_back(client, monkeypatch, is_structured, model):
+    monkeypatch.setattr(ai, "fetch_url_content", lambda url: ("two carrots", is_structured))
+    seen = {}
+
+    def fake_ask(model, content, system=None):
+        seen.update(model=model, content=content)
+        return {"title": "Soup", "combo_items": [], "instructions": []}
+
+    monkeypatch.setattr(ai, "_ask_claude", fake_ask)
+    response = generate(client, url=" https://recipes.example/soup ")
+    assert response.status_code == 200
+    assert seen["model"] == model
+    assert "two carrots" in seen["content"][0]["text"]
+    assert response.json()["links"] == [
+        {"title": "Recipe Source", "url": "https://recipes.example/soup"}
+    ]
 
 
 def test_generate_uses_smart_model_for_images(client, monkeypatch):

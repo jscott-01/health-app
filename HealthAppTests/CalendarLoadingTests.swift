@@ -7,6 +7,11 @@ import XCTest
 final class CalendarLoadingTests: FakeServerTestCase {
     private let coordinator = MealPlanningCoordinator()
 
+    override func tearDown() async throws {
+        await finishSaving(coordinator)
+        try await super.tearDown()
+    }
+
     func testNothingCanBeSelectedBeforeTheFirstLoad() {
         coordinator.toggleSlot(slot(0, 0))
         coordinator.toggleGroup([slot(0, 0), slot(1, 0)])
@@ -91,5 +96,23 @@ final class CalendarLoadingTests: FakeServerTestCase {
         FakeServer.update { $0.failPuts = false }
         try await wait { coordinator.isLoaded(day(70)) }
         XCTAssertNil(coordinator.syncError)
+    }
+
+    /// Takes about twenty seconds: the coordinator's own delays before the
+    /// first retry and the one after it.
+    func testSavingKeepsRetryingThroughALongOutage() async throws {
+        await coordinator.loadCalendarWindow(around: monday)
+        FakeServer.update { $0.failPuts = true; $0.requests = [] }
+        coordinator.updateSlot(slot(0, 0)) { $0.foods = [1: 1] }
+        // The banner appears at the second failure.
+        try await wait { coordinator.syncError != nil }
+        XCTAssertEqual(FakeServer.state.requests, ["PUT", "PUT"])
+
+        FakeServer.update { $0.failPuts = false; $0.lastPutBody = Data() }
+        try await wait(upTo: 30) { coordinator.syncError == nil }
+        XCTAssertEqual(FakeServer.state.requests, ["PUT", "PUT", "PUT"])
+        struct Saved: Decodable { let slots: [CalendarSlotDTO] }
+        let saved = try JSONDecoder().decode(Saved.self, from: FakeServer.state.lastPutBody).slots
+        XCTAssertEqual(saved.map(\.foods), [[1: 1]])
     }
 }

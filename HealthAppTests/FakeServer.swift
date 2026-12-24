@@ -83,6 +83,13 @@ class FakeServerTestCase: XCTestCase {
         URLProtocol.unregisterClass(FakeServer.self)
     }
 
+    /// Lands a coordinator's unsent edits. Its debounced save, or a retry of
+    /// one that failed, would otherwise reach the server during a later test.
+    func finishSaving(_ coordinator: MealPlanningCoordinator) async {
+        FakeServer.state = FakeServer.State()
+        await coordinator.flushPendingSave()
+    }
+
     /// A fixed Monday, so results don't depend on the day the tests run.
     let monday = Calendar.current.date(from: DateComponents(year: 2026, month: 6, day: 1))!
 

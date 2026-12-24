@@ -298,13 +298,12 @@ final class MealPlanningCoordinator: ObservableObject {
             guard !Task.isCancelled else { return }
             saveFailureStreak += 1
             print("Calendar save failed: \(error)")
-            // Transient blips (backend waking, brief network drop) heal on
-            // retry; hold the banner until a second miss proves it's a real
-            // outage. While a week is waiting to load, keep retrying: there
-            // may be no further edit to trigger the next attempt.
-            if saveFailureStreak == 1 || deferredWeekStart != nil {
-                scheduleSaveRetry()
-            }
+            // Keep retrying until a save works: there may be no further edit
+            // to trigger the next attempt, and until then the edits exist
+            // only in memory. Transient blips (backend waking, brief network
+            // drop) heal on the first retry, so hold the banner until a
+            // second miss proves it's a real outage.
+            scheduleSaveRetry()
             if saveFailureStreak > 1 {
                 syncError = "Meal changes couldn't be saved — will retry."
             }

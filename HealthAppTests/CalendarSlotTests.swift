@@ -6,6 +6,11 @@ import XCTest
 @MainActor
 final class CalendarSlotTests: FakeServerTestCase {
     private let coordinator = MealPlanningCoordinator()
+
+    override func tearDown() async throws {
+        await finishSaving(coordinator)
+        try await super.tearDown()
+    }
     private var week: [Date] { (0..<7).map(day) }
 
     private var both: MealSlotKey { slot(0, 0) }

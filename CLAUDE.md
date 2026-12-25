@@ -62,9 +62,9 @@ There is no migration framework. `SQLModel.metadata.create_all()` creates missin
 
 `health` is `AUTOINCREMENT` (`sqlite_autoincrement` in `models.py`), because calendar undo and the app's saved servings can still refer to a deleted food's id. Any future rebuild of the table must carry over its `sqlite_sequence` value.
 
-### Deleting a food that meals use archives it
+### Deleting a food archives it
 
-`DELETE /health/{id}` removes a food only when no `calendarslot` row holds its id. Otherwise it sets `archived` and returns `{"archived": true}`, so past and planned meals keep the food's name and nutrition, and its id is never handed to a new food. `GET /health` still returns archived rows. `HealthViewModel` splits them into `healths` (the food list) and `archivedHealths`; anything resolving ids from meal slots must use `foodsByID`. Undoing a delete restores an archived food with `PATCH {"archived": false}`, keeping its id. `init_db()` prunes archived foods that no slot holds any more; this runs at startup, not when a slot is cleared, because clearing is undoable in the app.
+`DELETE /health/{id}` always sets `archived` and returns `{"archived": true}`, so past and planned meals keep the food's name and nutrition, and an undo brings back the same id. `GET /health` still returns archived rows. `HealthViewModel` splits them into `healths` (the food list) and `archivedHealths`; anything resolving ids from meal slots must use `foodsByID`. Undoing a delete restores an archived food with `PATCH {"archived": false}`, keeping its id. `init_db()` prunes archived foods that no slot holds any more; this runs only at startup, because deleting a food and clearing a slot are both undoable in the app. If a restart prunes a food before its delete is undone, the app recreates it under a new id.
 
 ### The food list's order is stored server-side
 

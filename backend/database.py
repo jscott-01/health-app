@@ -48,11 +48,10 @@ def init_db() -> None:
 
 
 def _prune_unused_archived() -> None:
-    """Remove archived foods that no meal slot holds any more. A food is
-    archived instead of deleted while a meal references it; once those meals
-    are cleared it would otherwise stay hidden forever. Done at startup
-    rather than when the slot is cleared, because clearing is undoable in the
-    app and an undo would bring back a reference to a food already gone."""
+    """Remove archived foods that no meal slot holds. Deleting only
+    archives, so without this they would stay hidden forever. Done at startup
+    because deleting a food and clearing a meal are both undoable in the app,
+    and an undo needs the food to still be there."""
     with engine.connect() as conn:
         archived = [row[0] for row in conn.exec_driver_sql("SELECT id FROM health WHERE archived = 1")]
         if not archived:

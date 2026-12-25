@@ -39,8 +39,8 @@ class HealthBase(NutritionFields, SQLModel):
     show_quantity: bool = False
     show_nutrition: bool = False
     source: str = "user"
-    # Set instead of deleting a food that meals still reference, so those
-    # meals keep its name and nutrition. Hidden from the app's food list.
+    # Set instead of deleting a food, so meals keep its name and nutrition
+    # and an undo can restore it. Hidden from the app's food list.
     archived: bool = False
 
 
@@ -118,8 +118,8 @@ class HealthOrder(BaseModel):
 
 
 class HealthDeleteResult(BaseModel):
-    """Response for DELETE /health/{id}: whether the record was archived
-    (still referenced by a meal) rather than removed."""
+    """Response for DELETE /health/{id}. Always archived now; kept because
+    the app reads it."""
     archived: bool
 
 

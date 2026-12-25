@@ -5,7 +5,6 @@ from sqlmodel import Session, select
 
 from database import get_session
 from models import (
-    CalendarSlot,
     Health,
     HealthCreate,
     HealthDeleteResult,
@@ -81,27 +80,15 @@ def update_health(
     return health
 
 
-def _is_used_in_a_meal(session: Session, health_id: int) -> bool:
-    """True when any stored meal slot, on any date, holds this food. Slots
-    keep foods as a JSON object keyed by the id as a string."""
-    key = str(health_id)
-    return any(key in (slot.foods or {}) for slot in session.exec(select(CalendarSlot)))
-
-
 @router.delete("/health/{health_id}", response_model=HealthDeleteResult)
 def delete_health(health_id: int, session: Session = Depends(get_session)):
-    """Removes a food nothing refers to. One that a meal still holds is
-    archived instead: it leaves the food list but stays readable, so past
-    and planned meals keep its name and nutrition, and its id is never
-    handed to a new food."""
+    """Archives a food: it leaves the food list, but meals that hold it keep
+    its name and nutrition, and an undo in the app can bring it back under
+    the same id. `init_db()` removes the ones no meal holds at startup."""
     health = session.get(Health, health_id)
     if not health:
         raise HTTPException(status_code=404, detail="Health record not found")
-    if _is_used_in_a_meal(session, health_id):
-        health.archived = True
-        session.add(health)
-        session.commit()
-        return HealthDeleteResult(archived=True)
-    session.delete(health)
+    health.archived = True
+    session.add(health)
     session.commit()
-    return HealthDeleteResult(archived=False)
+    return HealthDeleteResult(archived=True)

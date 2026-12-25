@@ -70,6 +70,39 @@ final class HealthViewModelTests: FakeServerTestCase {
         XCTAssertTrue(viewModel.canRedo)
     }
 
+    /// A failed add or edit changes nothing, so what could be redone still
+    /// can be. One that works replaces it.
+    func testOnlyASuccessfulAddOrEditClearsRedo() async {
+        for isAdd in [true, false] {
+            let viewModel = await loadedViewModel()
+            viewModel.move(from: IndexSet(integer: 0), to: 2)
+            await viewModel.undo()
+            XCTAssertTrue(viewModel.canRedo)
+
+            let first = viewModel.healths[0]
+            let path = isAdd ? "/health" : "/health/1"
+            func save() async -> String? {
+                isAdd ? await viewModel.addHealth(NewHealthItem(first))
+                    : await viewModel.rename(first, values: NewHealthItem(first))
+            }
+
+            FakeServer.update { $0.failPaths = [path] }
+            let failure = await save()
+            XCTAssertNotNil(failure)
+            XCTAssertTrue(viewModel.canRedo)
+            XCTAssertFalse(viewModel.canUndo)
+
+            FakeServer.update {
+                $0.failPaths = []
+                $0.replies[path] = self.food(isAdd ? 3 : 1)
+            }
+            let success = await save()
+            XCTAssertNil(success)
+            XCTAssertFalse(viewModel.canRedo)
+            XCTAssertTrue(viewModel.canUndo)
+        }
+    }
+
     /// When only some foods in a batch fail, one undo reverses the rest.
     func testUndoReversesAPartlyFailedDelete() async {
         let viewModel = await loadedViewModel()

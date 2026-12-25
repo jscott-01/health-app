@@ -6,8 +6,8 @@ final class HealthViewModel: ObservableObject {
     @Published var healths: [HealthItem] = [] {
         didSet { refreshFoodsByID() }
     }
-    /// Foods deleted while a meal still held them. Not shown in the food
-    /// list, but meals look them up through `foodsByID`.
+    /// Deleted foods the server still has. Not shown in the food list, but
+    /// meals look them up through `foodsByID`, and undo restores them.
     @Published private(set) var archivedHealths: [HealthItem] = [] {
         didSet { refreshFoodsByID() }
     }
@@ -118,8 +118,8 @@ final class HealthViewModel: ObservableObject {
             for targetItem in target where currentMap[targetItem.id] == nil {
                 var restored: HealthItem?
                 if archivedHealths.contains(where: { $0.id == targetItem.id }) {
-                    // Deleted while in use, so it was only archived: bring
-                    // the same record back and its meals still point at it.
+                    // Deleting only archived it: bring the same record back,
+                    // so meals and older undo steps still match its id.
                     do {
                         restored = try await APIService.restoreHealth(id: targetItem.id)
                     } catch APIError.badResponse(404, _) {
@@ -168,7 +168,7 @@ final class HealthViewModel: ObservableObject {
     private(set) var hasLoaded = false
 
     /// Deletes a food on the server and mirrors the outcome here. The server
-    /// archives a food that a meal still holds rather than removing it.
+    /// archives the food rather than removing it.
     private func remove(_ item: HealthItem) async throws {
         let archived = try await APIService.deleteHealth(item)
         healths.removeAll { $0.id == item.id }
@@ -207,6 +207,9 @@ final class HealthViewModel: ObservableObject {
 
     // MARK: - Mutations
 
+    // Adding and editing record their undo step once the server accepts the
+    // change, so a failure leaves the undo and redo history alone.
+
     /// Returns nil on success, or the failure message. The entry form shows
     /// that itself and stays open, so nothing typed is lost; it is not also
     /// raised through `errorMessage`.
@@ -215,14 +218,12 @@ final class HealthViewModel: ObservableObject {
         guard !trimmed.isEmpty else { return nil }
         var newItem = item
         newItem.title = trimmed
-        snapshot()
         do {
             let created = try await APIService.createHealth(newItem)
+            snapshot()
             healths.append(created)
             return nil
         } catch {
-            undoStack.removeLast()
-            refreshUndoState()
             return error.localizedDescription
         }
     }
@@ -230,16 +231,14 @@ final class HealthViewModel: ObservableObject {
     /// Returns nil on success, or the failure message for the entry form
     /// to show (see `addHealth`).
     func rename(_ item: HealthItem, values: NewHealthItem) async -> String? {
-        snapshot()
         do {
             let updated = try await APIService.updateHealth(item, values: values)
+            snapshot()
             if let index = healths.firstIndex(where: { $0.id == item.id }) {
                 healths[index] = updated
             }
             return nil
         } catch {
-            undoStack.removeLast()
-            refreshUndoState()
             return error.localizedDescription
         }
     }

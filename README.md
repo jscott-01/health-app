@@ -55,8 +55,8 @@ simulator and the server alongside it.
   visible one, never the full history.
 - **Unknown is not zero:** missing nutrition values are stored as null on
   both the server and the app.
-- **Deleting keeps history:** a food that meals still use is archived, not
-  removed, so past meals keep their name and nutrition.
+- **Deleting keeps history:** a deleted food is archived, not removed, while
+  meals still use it, so past meals keep their name and nutrition.
 - **Daily snapshots:** the server copies the database before running
   migrations.
 - **Single-user and local by design:** the server runs on the owner's Mac, so

@@ -248,8 +248,8 @@ struct APIService {
         try await put("health/order", body: Body(ids: ids))
     }
 
-    /// Returns true when the server archived the food instead of removing
-    /// it, which it does for a food some meal still holds.
+    /// Returns true when the server archived the food rather than removing
+    /// it, so that it can be restored under the same id.
     static func deleteHealth(_ item: HealthItem) async throws -> Bool {
         struct Result: Decodable { let archived: Bool }
         let result: Result = try decode(Result.self, from: try await perform("DELETE", "health/\(item.id)"))

@@ -1,5 +1,6 @@
 """CRUD for Health records, and the null-vs-omitted PATCH convention the
 Swift client depends on."""
+import pytest
 
 
 def create(client, **fields):
@@ -113,6 +114,17 @@ def test_combo_json_columns_round_trip(client):
     assert fetched["instructions"] == ["Whisk", "Cook"]
     assert fetched["links"] == [{"title": "Source", "url": "https://example.com/r"}]
     assert fetched["tags"] == ["quick", "breakfast"]
+
+
+@pytest.mark.parametrize("field", [
+    "title", "category", "staple", "description", "source", "archived",
+    "combo_items", "instructions", "links", "tags",
+])
+def test_patch_rejects_null_outside_nutrition(client, field):
+    """A stored null in a list column made every later GET /health fail."""
+    food = client.post("/health", json={"title": "egg", "tags": ["dairy"]}).json()
+    assert client.patch(f"/health/{food['id']}", json={field: None}).status_code == 422
+    assert client.get("/health").json() == [food]
 
 
 def test_patch_replaces_list_columns(client):

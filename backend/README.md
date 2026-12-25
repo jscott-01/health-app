@@ -50,7 +50,7 @@ touch `health.db`, the network, or the Anthropic API.
 | PUT    | `/health/order` | Store the list order from `{"ids": [...]}` |
 | POST   | `/health` | Create one |
 | GET    | `/health/{id}` | Get one |
-| PATCH  | `/health/{id}` | Update; an explicit `null` clears a value, an omitted key leaves it |
+| PATCH  | `/health/{id}` | Update; an omitted key is left alone, and `null` clears a nutrition value (other fields reject it) |
 | DELETE | `/health/{id}` | Delete one, or archive it if a meal still holds it |
 | GET    | `/calendar?start&end` | Meal-plan slots (foods and one-off entries) and day counts in `[start, end)` (dates `YYYY-MM-DD`) |
 | PUT    | `/calendar` | Replace the `[start, end)` range with the payload's slots/day counts |

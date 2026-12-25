@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationInfo, field_validator
 from sqlalchemy import Column
 from sqlalchemy.types import JSON
 from sqlmodel import SQLModel, Field
@@ -73,7 +73,9 @@ class HealthCreate(HealthBase):
 
 
 class HealthUpdate(NutritionFields, SQLModel):
-    """Body for PATCH /health/{id} — all fields optional."""
+    """Body for PATCH /health/{id} — all fields optional. A null clears a
+    nutrition value; on any other field it is rejected, because a stored null
+    there would make every later GET /health fail."""
     title: Optional[str] = None
     category: Optional[str] = None
     breakfast: Optional[bool] = None
@@ -90,6 +92,14 @@ class HealthUpdate(NutritionFields, SQLModel):
     instructions: Optional[List[str]] = None
     links: Optional[List[ItemLink]] = None
     tags: Optional[List[str]] = None
+
+    # Runs only for fields present in the body, so omitting one stays fine.
+    @field_validator("*", mode="before")
+    @classmethod
+    def _only_nutrition_can_be_null(cls, value, info: ValidationInfo):
+        if value is None and info.field_name not in NutritionFields.model_fields:
+            raise ValueError("can't be null; omit it to leave it unchanged")
+        return value
 
 
 class HealthRead(HealthBase):

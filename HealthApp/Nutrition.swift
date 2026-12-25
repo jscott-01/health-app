@@ -68,17 +68,35 @@ struct Nutrition {
         return parts.isEmpty ? nil : parts.joined(separator: separator)
     }
 
+    /// The largest nutrition value kept. Far above any real one, and small
+    /// enough that totals stay within Int, which the formatters convert to:
+    /// that conversion crashes past about 19 digits. Applied wherever a value
+    /// enters the app, so the formatters don't each have to check.
+    static let maxValue = 99_999.0
+
+    static func limited(_ value: Double?) -> Double? {
+        guard let value, !value.isNaN else { return nil }
+        return min(max(value, -maxValue), maxValue)
+    }
+
     /// Parses a nutrition text field: empty or non-numeric → nil (unknown).
     static func fieldValue(_ text: String) -> Double? {
-        Double(text.trimmingCharacters(in: .whitespaces))
+        limited(Double(text.trimmingCharacters(in: .whitespaces)))
     }
 
     /// Formats a nutrition value for a text field, preserving precision:
     /// nil → "", whole numbers without the trailing ".0".
     static func fieldText(_ value: Double?) -> String {
-        guard let value else { return "" }
+        guard let value = limited(value) else { return "" }
         return value.truncatingRemainder(dividingBy: 1) == 0
             ? String(Int(value))
             : String(value)
+    }
+}
+
+extension KeyedDecodingContainer {
+    /// Decodes a nutrition value, held to `Nutrition.maxValue`.
+    func decodeNutrition(forKey key: Key) throws -> Double? {
+        Nutrition.limited(try decodeIfPresent(Double.self, forKey: key))
     }
 }

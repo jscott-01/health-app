@@ -89,6 +89,10 @@ struct HealthRow: View {
             guard isRecording, ids.contains(health.id) else { return }
             coordinator.fillInServings(for: health.id, default: servingsText)
         }
+        // Crossed-out lines are kept by position, which an edit can shift onto
+        // the wrong ones, so changing a list clears its cross-outs.
+        .onChange(of: health.comboItems.map(\.name)) { disabledItems.removeAll() }
+        .onChange(of: health.instructions) { disabledInstructions.removeAll() }
         .sheet(isPresented: $showingEdit) {
             EditHealthView(item: health, availableTags: availableTags, onSave: onRename)
         }

@@ -50,4 +50,36 @@ final class QuantityMathTests: XCTestCase {
     func testOneServingShowsTheOriginalText() {
         assertScaled([("0.3 cup", "0.3 cup"), ("1½ cups", "1½ cups")], by: 1)
     }
+
+    // MARK: - Limits
+
+    /// Formatting converts to Int, which crashes on numbers this large.
+    func testTypedNumbersAreLimited() {
+        let huge = String(repeating: "9", count: 25)
+        XCTAssertEqual(QuantityMath.parse(huge), QuantityMath.maxQuantity)
+        XCTAssertEqual(QuantityMath.parse("1/0.00000000000000000000001"), QuantityMath.maxQuantity)
+        XCTAssertEqual(QuantityMath.parse("nan"), 1)
+        XCTAssertEqual(QuantityMath.parse("1/2"), 0.5)
+        XCTAssertEqual(Nutrition.fieldValue(huge), Nutrition.maxValue)
+        XCTAssertEqual(Nutrition.fieldValue("inf"), Nutrition.maxValue)
+        XCTAssertNil(Nutrition.fieldValue("nan"))
+        XCTAssertNil(Nutrition.fieldValue(""))
+        XCTAssertEqual(Nutrition.fieldValue("0.4"), 0.4)
+    }
+
+    /// Values already stored, or added outside the app, are limited too.
+    func testLoadedNumbersAreLimited() throws {
+        let item = try JSONDecoder().decode(ComboItem.self, from: Data(#"{"name": "x", "calories": 1e25, "fat": 2.5, "carbs": null}"#.utf8))
+        XCTAssertEqual(item.calories, Nutrition.maxValue)
+        XCTAssertEqual(item.fat, 2.5)
+        XCTAssertNil(item.carbs)
+        XCTAssertNil(item.sugar)
+
+        let slot = try JSONDecoder().decode(CalendarSlotDTO.self, from: Data(#"""
+        {"date": "2026-06-01", "slot_index": 0, "foods": {"1": 1e25, "2": 0.5},
+         "entries": [{"id": "a", "name": "Pizza", "calories": 1e25, "sugar": 3}]}
+        """#.utf8))
+        XCTAssertEqual(slot.foods, [1: QuantityMath.maxQuantity, 2: 0.5])
+        XCTAssertEqual(slot.entries, [MealEntry(id: "a", name: "Pizza", calories: Nutrition.maxValue, sugar: 3)])
+    }
 }

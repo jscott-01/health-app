@@ -109,7 +109,7 @@ struct MealSlotSheet: View {
                         } else {
                             MealSlotFoodRow(title: food.health.title, quantity: food.quantity) { quantity in
                                 coordinator.updateSlot(slot) { $0.foods[food.health.id] = quantity }
-                            } onBeginEditing: {
+                            } beforeFirstChange: {
                                 coordinator.snapshotCalendarState()
                             }
                         }
@@ -409,8 +409,13 @@ struct MealSlotSheet: View {
             ))
             let name = result.name.isEmpty ? (description.isEmpty ? "Meal" : description) : result.name
             saveEntry(MealEntry(
-                name: name, calories: result.calories, fat: result.fat, protein: result.protein,
-                carbs: result.carbs, fiber: result.fiber, sugar: result.sugar
+                name: name,
+                calories: Nutrition.limited(result.calories),
+                fat: Nutrition.limited(result.fat),
+                protein: Nutrition.limited(result.protein),
+                carbs: Nutrition.limited(result.carbs),
+                fiber: Nutrition.limited(result.fiber),
+                sugar: Nutrition.limited(result.sugar)
             ))
             describeText = ""
             attachedPhoto = nil
@@ -446,16 +451,19 @@ private struct MealSlotFoodRow: View {
     let title: String
     let quantity: Double
     let onChange: (Double) -> Void
-    let onBeginEditing: () -> Void
+    /// Called once per edit, just before its first real change, so that tapping
+    /// the field and leaving it alone adds no undo step.
+    let beforeFirstChange: () -> Void
 
     @State private var text: String
+    @State private var hasChanged = false
     @FocusState private var isFocused: Bool
 
-    init(title: String, quantity: Double, onChange: @escaping (Double) -> Void, onBeginEditing: @escaping () -> Void) {
+    init(title: String, quantity: Double, onChange: @escaping (Double) -> Void, beforeFirstChange: @escaping () -> Void) {
         self.title = title
         self.quantity = quantity
         self.onChange = onChange
-        self.onBeginEditing = onBeginEditing
+        self.beforeFirstChange = beforeFirstChange
         _text = State(initialValue: Self.fieldText(quantity))
     }
 
@@ -497,11 +505,16 @@ private struct MealSlotFoodRow: View {
             }
             guard isFocused, !filtered.isEmpty else { return }
             let parsed = QuantityMath.parse(filtered)
-            if parsed > 0 { onChange(parsed) }
+            guard parsed > 0, parsed != quantity else { return }
+            if !hasChanged {
+                beforeFirstChange()
+                hasChanged = true
+            }
+            onChange(parsed)
         }
         .onChange(of: isFocused) { _, focused in
             if focused {
-                onBeginEditing()
+                hasChanged = false
             } else {
                 // Settle on the stored value, clearing an empty or partial entry.
                 text = Self.fieldText(quantity)

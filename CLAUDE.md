@@ -48,6 +48,7 @@ There is no migration framework. `SQLModel.metadata.create_all()` creates missin
 1. `NewHealthItem.encode` writes explicit JSON `null` for nil nutrition fields. PATCH uses `exclude_unset`, so omitting the key would make clearing a value impossible.
 2. Forms edit nutrition through string buffers (`ComboItemDraft` in `AddHealthView.swift`, `Nutrition.fieldValue`/`fieldText`), because text fields need in-progress text such as a trailing ".".
 3. Combo `quantity` and servings stay free-text strings by design ("1 1/2 cups"). Only the six nutrition fields (calories, fat, protein, carbs, fiber, and sugar) are numeric.
+4. Numbers are capped where they enter the app (`Nutrition.limited`, `QuantityMath.limited`), because the formatters convert to `Int`, which crashes on huge values. Decode a new nutrition field with `decodeNutrition(forKey:)`.
 
 ### Calendar persistence is windowed by design
 

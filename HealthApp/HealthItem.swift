@@ -30,12 +30,12 @@ struct ComboItem: Codable, Hashable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         name = try container.decode(String.self, forKey: .name)
         quantity = try container.decodeIfPresent(String.self, forKey: .quantity) ?? ""
-        calories = try? container.decodeIfPresent(Double.self, forKey: .calories)
-        fat = try? container.decodeIfPresent(Double.self, forKey: .fat)
-        protein = try? container.decodeIfPresent(Double.self, forKey: .protein)
-        carbs = try? container.decodeIfPresent(Double.self, forKey: .carbs)
-        fiber = try? container.decodeIfPresent(Double.self, forKey: .fiber)
-        sugar = try? container.decodeIfPresent(Double.self, forKey: .sugar)
+        calories = try? container.decodeNutrition(forKey: .calories)
+        fat = try? container.decodeNutrition(forKey: .fat)
+        protein = try? container.decodeNutrition(forKey: .protein)
+        carbs = try? container.decodeNutrition(forKey: .carbs)
+        fiber = try? container.decodeNutrition(forKey: .fiber)
+        sugar = try? container.decodeNutrition(forKey: .sugar)
     }
 
     var nutrition: Nutrition {
@@ -101,12 +101,12 @@ struct HealthItem: Identifiable, Codable, Hashable {
         staple          = (try? c.decodeIfPresent(Bool.self,        forKey: .staple))          ?? false
         itemDescription = (try? c.decodeIfPresent(String.self,      forKey: .itemDescription)) ?? ""
         showNutrition   = (try? c.decodeIfPresent(Bool.self,        forKey: .showNutrition))   ?? false
-        calories        = try? c.decodeIfPresent(Double.self,       forKey: .calories)
-        fat             = try? c.decodeIfPresent(Double.self,       forKey: .fat)
-        protein         = try? c.decodeIfPresent(Double.self,       forKey: .protein)
-        carbs           = try? c.decodeIfPresent(Double.self,       forKey: .carbs)
-        fiber           = try? c.decodeIfPresent(Double.self,       forKey: .fiber)
-        sugar           = try? c.decodeIfPresent(Double.self,       forKey: .sugar)
+        calories        = try? c.decodeNutrition(forKey: .calories)
+        fat             = try? c.decodeNutrition(forKey: .fat)
+        protein         = try? c.decodeNutrition(forKey: .protein)
+        carbs           = try? c.decodeNutrition(forKey: .carbs)
+        fiber           = try? c.decodeNutrition(forKey: .fiber)
+        sugar           = try? c.decodeNutrition(forKey: .sugar)
         comboItems      = (try? c.decodeIfPresent([ComboItem].self, forKey: .comboItems))      ?? []
         instructions    = (try? c.decodeIfPresent([String].self,    forKey: .instructions))    ?? []
         links           = (try? c.decodeIfPresent([ItemLink].self,  forKey: .links))           ?? []

@@ -5,12 +5,19 @@ import Foundation
 /// strings, mixed numbers with a trailing unit ("1 1/2 cups").
 enum QuantityMath {
     /// Parses a quantity field, accepting plain numbers ("5") or simple
-    /// fractions ("1/2"). Falls back to 1 for empty/invalid input.
+    /// fractions ("1/2"). Falls back to 1 for empty/invalid input, and holds
+    /// the result to `maxQuantity`.
     static func parse(_ text: String) -> Double {
         let s = text.trimmingCharacters(in: .whitespaces)
-        if let d = Double(s) { return d }
-        if let frac = parseFraction(Substring(s)) { return frac }
-        return 1
+        return limited(Double(s) ?? parseFraction(Substring(s)) ?? 1)
+    }
+
+    /// The largest serving or quantity kept, for the same reason as
+    /// `Nutrition.maxValue`.
+    static let maxQuantity = 9_999.0
+
+    static func limited(_ quantity: Double) -> Double {
+        quantity.isNaN ? 1 : min(max(quantity, -maxQuantity), maxQuantity)
     }
 
     /// Multiplies the amount an ingredient quantity starts with, keeping the

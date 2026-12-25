@@ -92,7 +92,7 @@ struct CalendarSlotDTO: Codable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         date = try c.decode(String.self, forKey: .date)
         slotIndex = try c.decode(Int.self, forKey: .slotIndex)
-        foods = try c.decodeIfPresent([Int: Double].self, forKey: .foods) ?? [:]
+        foods = (try c.decodeIfPresent([Int: Double].self, forKey: .foods) ?? [:]).mapValues(QuantityMath.limited)
         entries = try c.decodeIfPresent([MealEntry].self, forKey: .entries) ?? []
     }
 }
@@ -112,6 +112,21 @@ struct MealEntry: Codable, Hashable, Identifiable {
 
     var nutrition: Nutrition {
         Nutrition(calories: calories, fat: fat, protein: protein, carbs: carbs, fiber: fiber, sugar: sugar)
+    }
+}
+
+// In an extension, so the memberwise initializer is kept.
+extension MealEntry {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        calories = try c.decodeNutrition(forKey: .calories)
+        fat = try c.decodeNutrition(forKey: .fat)
+        protein = try c.decodeNutrition(forKey: .protein)
+        carbs = try c.decodeNutrition(forKey: .carbs)
+        fiber = try c.decodeNutrition(forKey: .fiber)
+        sugar = try c.decodeNutrition(forKey: .sugar)
     }
 }
 

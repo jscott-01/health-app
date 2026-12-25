@@ -94,7 +94,7 @@ struct ContentView: View {
         coordinator.begin()
         coordinator.selectedFoodIDs = [health.id]
         let saved = UserDefaults.standard.string(forKey: HealthRow.servingsDefaultsKey(for: health.id)) ?? "1"
-        coordinator.selectedFoodQuantities[health.id] = QuantityMath.parse(saved)
+        coordinator.selectedFoodServings[health.id] = saved
         showRecordingSelectedOnly = false
         coordinator.activeTab = .calendar
     }
@@ -374,7 +374,9 @@ struct ContentView: View {
                 // brief flash of the native delete accessory next to each row.
                 filter = filterBeforeRecording
                 withAnimation {
-                    isSearching = false
+                    // Restored search text keeps its bar open: a list narrowed
+                    // by text that isn't shown looks like foods are missing.
+                    isSearching = !filter.searchText.isEmpty
                     searchFocused = false
                     // A manual (non-recording) bulk-edit session left active in this
                     // tab, e.g. by switching to Calendar mid-session without tapping

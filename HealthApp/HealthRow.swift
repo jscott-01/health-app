@@ -18,7 +18,6 @@ struct HealthRow: View {
     @State private var showingDetail = false
     @State private var servingsText: String = "1"
     @State private var isEditingServings = false
-    @State private var recordServingsText: String = "1"
     @FocusState private var isRecordQuantityFocused: Bool
     @State private var disabledItems = Set<Int>()
     @State private var disabledInstructions = Set<Int>()
@@ -37,7 +36,19 @@ struct HealthRow: View {
         self.onRename = onRename
         let saved = UserDefaults.standard.string(forKey: Self.servingsDefaultsKey(for: health.id)) ?? "1"
         _servingsText = State(initialValue: saved)
-        _recordServingsText = State(initialValue: saved)
+    }
+
+    /// The record-mode quantity: what was entered for this food in the current
+    /// session, else its Servings default. Writes after the session has ended
+    /// (the field giving up focus) are dropped, so nothing leaks into the next.
+    private var recordServingsText: Binding<String> {
+        Binding(
+            get: { coordinator.selectedFoodServings[health.id] ?? servingsText },
+            set: { new in
+                guard coordinator.isActive || coordinator.isEditingCalendar else { return }
+                coordinator.selectedFoodServings[health.id] = new
+            }
+        )
     }
 
     private var isDeleteMode: Bool {
@@ -64,35 +75,19 @@ struct HealthRow: View {
         .sheet(isPresented: $showingDetail) {
             detailSheet
         }
-        // Record-mode quantity is a one-time-use value for the current recording
-        // session: reset it back to the saved Servings default once recording
-        // ends, whether by cancelling or finishing an Add, so the next session
-        // doesn't show whatever was left over from before.
-        .onChange(of: isRecording) { wasRecording, recording in
-            if wasRecording && !recording {
-                recordServingsText = servingsText
-            }
-        }
         // One-way: editing the expanded detail's Servings value also updates the
         // record-mode quantity, but editing the record-mode quantity directly
         // should not push back into the detail Servings value.
         .onChange(of: servingsText) { _, new in
-            recordServingsText = new
+            if isRecording { recordServingsText.wrappedValue = new }
             UserDefaults.standard.set(new, forKey: Self.servingsDefaultsKey(for: health.id))
         }
-        // Keeps the coordinator's per-food quantity in sync with the
-        // record-mode servings field, so `attemptAssign` scales this food's
-        // nutrition contribution by it.
-        .onChange(of: recordServingsText) { _, new in
-            guard isRecording else { return }
-            coordinator.selectedFoodQuantities[health.id] = QuantityMath.parse(new)
-        }
-        // Also captures the quantity the moment this row is selected, since the
+        // Captures the quantity the moment this row is selected, since the
         // field may already show its saved servings default (e.g. "1/8") without
-        // the user ever editing it, so the text-change handler wouldn't fire.
+        // the user ever editing it.
         .onChange(of: coordinator.selectedFoodIDs) { _, ids in
             guard isRecording, ids.contains(health.id) else { return }
-            coordinator.selectedFoodQuantities[health.id] = QuantityMath.parse(recordServingsText)
+            coordinator.fillInServings(for: health.id, default: servingsText)
         }
         .sheet(isPresented: $showingEdit) {
             EditHealthView(item: health, availableTags: availableTags, onSave: onRename)
@@ -129,7 +124,7 @@ struct HealthRow: View {
                         .foregroundStyle(health.category == "Combo" ? Color.orange : Color.blue)
                         .clipShape(Capsule())
                     if isRecording {
-                        recordValueEditor(text: $recordServingsText)
+                        recordValueEditor(text: recordServingsText)
                     } else {
                         Button { showingEdit = true } label: {
                             Image(systemName: "pencil")

@@ -121,10 +121,23 @@ final class CalendarSlotTests: FakeServerTestCase {
 
     func testAssigningAddsToWhatTheSlotHolds() {
         coordinator.selectedFoodIDs = [1, 7]
-        coordinator.selectedFoodQuantities = [1: 3]
+        coordinator.selectedFoodServings = [1: "3"]
         coordinator.toggleSlot(both)
         coordinator.attemptAssign()
         assertSlot(both, foods: [1: 5, 7: 1], entries: ["soup"])
+    }
+
+    /// Selecting a food offers every visible row's default again, including
+    /// rows a search hid and brought back. Servings already typed must win.
+    func testTypedServingsAreNotReplacedByTheDefault() {
+        coordinator.selectedFoodIDs = [7, 8]
+        coordinator.selectedFoodServings[7] = "3"
+        coordinator.fillInServings(for: 7, default: "1")
+        coordinator.fillInServings(for: 8, default: "1/2")
+        coordinator.toggleSlot(slot(3, 0))
+        coordinator.attemptAssign()
+        assertSlot(slot(3, 0), foods: [7: 3, 8: 0.5])
+        XCTAssertTrue(coordinator.selectedFoodServings.isEmpty)
     }
 
     func testTheSaveHoldsBothKindsAndNoEmptiedSlots() async throws {

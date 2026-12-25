@@ -50,9 +50,10 @@ final class MealPlanningCoordinator: ObservableObject {
     @Published var isEditingCalendar = false
     @Published var selectedSlots: Set<MealSlotKey> = []
     @Published var selectedFoodIDs: Set<Int> = []
-    /// Quantity (servings for combos, count for items) entered per food while
-    /// recording, keyed by food ID. Missing entries default to 1 in `attemptAssign`.
-    @Published var selectedFoodQuantities: [Int: Double] = [:]
+    /// Servings per food while recording, as typed, keyed by food ID. Kept
+    /// here rather than in the food's row, because a row loses its state when
+    /// a search or filter hides it. Missing entries count as 1 in `attemptAssign`.
+    @Published var selectedFoodServings: [Int: String] = [:]
     /// What each meal slot holds. An empty slot has no entry here. Changed
     /// through the methods below, which keep it that way.
     @Published private(set) var slots: [MealSlotKey: SlotContents] = [:] {
@@ -420,6 +421,12 @@ final class MealPlanningCoordinator: ObservableObject {
         }
     }
 
+    /// Gives a newly selected food its default servings, unless some were
+    /// already entered for it in this session.
+    func fillInServings(for id: Int, default text: String) {
+        if selectedFoodServings[id] == nil { selectedFoodServings[id] = text }
+    }
+
     func begin() {
         isActive = true
     }
@@ -434,7 +441,7 @@ final class MealPlanningCoordinator: ObservableObject {
     func beginRecording(for slot: MealSlotKey) {
         pendingRecordingSlot = slot
         selectedFoodIDs.removeAll()
-        selectedFoodQuantities.removeAll()
+        selectedFoodServings.removeAll()
         isActive = true
         activeTab = .food
     }
@@ -444,7 +451,7 @@ final class MealPlanningCoordinator: ObservableObject {
         pendingRecordingSlot = nil
         selectedSlots.removeAll()
         selectedFoodIDs.removeAll()
-        selectedFoodQuantities.removeAll()
+        selectedFoodServings.removeAll()
     }
 
     func toggleSlot(_ key: MealSlotKey) {
@@ -557,14 +564,14 @@ final class MealPlanningCoordinator: ObservableObject {
         for slot in selectedSlots {
             updateSlot(slot) { contents in
                 for id in selectedFoodIDs {
-                    contents.foods[id, default: 0] += selectedFoodQuantities[id] ?? 1
+                    contents.foods[id, default: 0] += selectedFoodServings[id].map(QuantityMath.parse) ?? 1
                 }
             }
         }
         isActive = false
         selectedSlots.removeAll()
         selectedFoodIDs.removeAll()
-        selectedFoodQuantities.removeAll()
+        selectedFoodServings.removeAll()
         activeTab = .calendar
     }
 }

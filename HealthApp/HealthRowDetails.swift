@@ -222,13 +222,7 @@ struct ComboDetailView: View {
                             .strikethrough(disabledItems.contains(index))
                         if !health.comboItems[index].quantity.isEmpty {
                             Spacer()
-                            let qty = health.comboItems[index].quantity
-                            let displayQty: String = {
-                                guard let (val, unit) = QuantityMath.parseLeadingNumber(qty) else { return qty }
-                                let scaled = QuantityMath.formatAsFraction(val * servings)
-                                return unit.isEmpty ? scaled : "\(scaled) \(unit)"
-                            }()
-                            Text(displayQty)
+                            Text(QuantityMath.scale(health.comboItems[index].quantity, by: servings))
                                 .font(.subheadline)
                                 .foregroundStyle(.primary)
                                 .strikethrough(disabledItems.contains(index))

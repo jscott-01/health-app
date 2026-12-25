@@ -36,6 +36,7 @@
 		AAAAAAAAAAAAAAAAAAAAAA86 /* HealthViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA85 /* HealthViewModelTests.swift */; };
 		AAAAAAAAAAAAAAAAAAAAAA88 /* FoodFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA87 /* FoodFilter.swift */; };
 		AAAAAAAAAAAAAAAAAAAAAA90 /* FoodFilterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA89 /* FoodFilterTests.swift */; };
+		AAAAAAAAAAAAAAAAAAAAAA92 /* QuantityMathTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA91 /* QuantityMathTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -81,6 +82,7 @@
 		AAAAAAAAAAAAAAAAAAAAAA85 /* HealthViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthViewModelTests.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA87 /* FoodFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoodFilter.swift; sourceTree = "<group>"; };
 		AAAAAAAAAAAAAAAAAAAAAA89 /* FoodFilterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoodFilterTests.swift; sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAA91 /* QuantityMathTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuantityMathTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -159,6 +161,7 @@
 				AAAAAAAAAAAAAAAAAAAAAA83 /* CalendarSlotTests.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA85 /* HealthViewModelTests.swift */,
 				AAAAAAAAAAAAAAAAAAAAAA89 /* FoodFilterTests.swift */,
+				AAAAAAAAAAAAAAAAAAAAAA91 /* QuantityMathTests.swift */,
 			);
 			path = HealthAppTests;
 			sourceTree = "<group>";
@@ -289,6 +292,7 @@
 				AAAAAAAAAAAAAAAAAAAAAA84 /* CalendarSlotTests.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA86 /* HealthViewModelTests.swift in Sources */,
 				AAAAAAAAAAAAAAAAAAAAAA90 /* FoodFilterTests.swift in Sources */,
+				AAAAAAAAAAAAAAAAAAAAAA92 /* QuantityMathTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

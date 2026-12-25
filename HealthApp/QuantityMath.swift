@@ -13,44 +13,70 @@ enum QuantityMath {
         return 1
     }
 
-    /// Splits an ingredient quantity like "1 1/2 cups" into its numeric value
-    /// and trailing unit text. Handles mixed numbers ("1 1/2", "1 and 1/2",
-    /// "1 & 1/2"), pure fractions, and decimals. Returns nil when the string
-    /// doesn't start with a number.
-    static func parseLeadingNumber(_ text: String) -> (Double, String)? {
-        let s = text.trimmingCharacters(in: .whitespaces)
-        guard !s.isEmpty else { return nil }
-        let tokens = s.split(separator: " ", omittingEmptySubsequences: true)
-        guard !tokens.isEmpty else { return nil }
+    /// Multiplies the amount an ingredient quantity starts with, keeping the
+    /// rest of the text: "1 1/2 cups" doubled is "3 cups", "200g" is "400g",
+    /// and "2 to 3 cups" is "4 to 6 cups". Text that doesn't start with an
+    /// amount ("a pinch") comes back unchanged, as does everything at 1x.
+    static func scale(_ text: String, by factor: Double) -> String {
+        let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard factor != 1, let first = leadingNumber(s[...]) else { return text }
 
-        func unitAfter(_ tokenCount: Int) -> String {
-            let consumed = tokens.prefix(tokenCount).map(String.init).joined(separator: " ")
-            let rest = s.dropFirst(consumed.count).trimmingCharacters(in: .whitespaces)
-            return rest
+        var amounts = [first.value]
+        var joiner = ""
+        var rest = first.rest
+        if let match = rest.prefixMatch(of: #/\s*(?:-|–|—)\s*|\s+(?:to|or)\s+/#),
+           let second = leadingNumber(rest[match.range.upperBound...]) {
+            let isDash = !match.output.contains(where: \.isLetter)
+            if isDash, second.value < 1, first.value >= 1, first.value == first.value.rounded() {
+                // "1-1/2 cups" is one and a half, not a range.
+                amounts = [first.value + second.value]
+                rest = second.rest
+            } else if !isDash || second.value <= first.value * 3 {
+                amounts.append(second.value)
+                joiner = String(match.output)
+                rest = second.rest
+            }
+            // Otherwise a dash before a much larger number: "2 - 14 oz cans"
+            // is two cans, so only the count is scaled.
         }
+        // "2-inch piece" gives a size, not an amount.
+        if rest.prefixMatch(of: #/-[A-Za-z]/#) != nil { return text }
 
-        // "1 1/2 cups" — mixed number
-        if tokens.count >= 2, let whole = Double(tokens[0]),
-           whole.truncatingRemainder(dividingBy: 1) == 0,
-           let frac = parseFraction(tokens[1]) {
-            return (whole + frac, unitAfter(2))
+        let scaled = amounts.map { $0 * factor }
+        guard scaled.allSatisfy({ $0.isFinite && $0 < 1_000_000_000 }) else { return text }
+        return scaled.map(formatAsFraction).joined(separator: joiner) + rest
+    }
+
+    private static let fractionSymbols: [Character: Double] = [
+        "½": 1.0/2, "⅓": 1.0/3, "⅔": 2.0/3, "¼": 1.0/4, "¾": 3.0/4,
+        "⅕": 1.0/5, "⅖": 2.0/5, "⅗": 3.0/5, "⅘": 4.0/5, "⅙": 1.0/6, "⅚": 5.0/6,
+        "⅛": 1.0/8, "⅜": 3.0/8, "⅝": 5.0/8, "⅞": 7.0/8,
+    ]
+
+    /// The number at the very start of the text and what follows it: a
+    /// decimal, a fraction ("1/2", "½"), or a mixed number ("1 1/2",
+    /// "1 and 1/2", "1½"). A unit may touch it ("200g").
+    private static func leadingNumber(_ s: Substring) -> (value: Double, rest: Substring)? {
+        let value: Double
+        let rest: Substring
+        if let m = s.prefixMatch(of: #/(?:([0-9]+)\s+(?:(?:and|&)\s+)?)?([0-9]+)[\/⁄]([0-9]+)/#) {
+            guard let top = Double(m.2), let bottom = Double(m.3), bottom != 0 else { return nil }
+            value = (m.1.flatMap { Double($0) } ?? 0) + top / bottom
+            rest = s[m.range.upperBound...]
+        } else if let m = s.prefixMatch(of: #/(?:([0-9]+)\s*(?:(?:and|&)\s*)?)?([½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])/#) {
+            guard let symbol = m.2.first, let part = fractionSymbols[symbol] else { return nil }
+            value = (m.1.flatMap { Double($0) } ?? 0) + part
+            rest = s[m.range.upperBound...]
+        } else if let m = s.prefixMatch(of: #/[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?|\.[0-9]+/#) {
+            guard let number = Double(m.output.replacing(",", with: "")) else { return nil }
+            value = number
+            rest = s[m.range.upperBound...]
+        } else {
+            return nil
         }
-        // "1 and 1/2 cups" or "1 & 1/2 cups" — mixed number with conjunction
-        if tokens.count >= 3, let whole = Double(tokens[0]),
-           whole.truncatingRemainder(dividingBy: 1) == 0,
-           (tokens[1] == "and" || tokens[1] == "&"),
-           let frac = parseFraction(tokens[2]) {
-            return (whole + frac, unitAfter(3))
-        }
-        // "1/2 cups" — pure fraction
-        if let frac = parseFraction(tokens[0]) {
-            return (frac, unitAfter(1))
-        }
-        // "2.5 cups" or "2 cups"
-        if let val = Double(tokens[0]) {
-            return (val, unitAfter(1))
-        }
-        return nil
+        // More digits mean the number wasn't understood ("1,5"): leave it be.
+        if rest.prefixMatch(of: #/[.,\/⁄]?[0-9]/#) != nil { return nil }
+        return (value, rest)
     }
 
     /// Formats a value using the nearest common cooking fraction ("1 1/2"),

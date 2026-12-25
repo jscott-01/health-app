@@ -1,6 +1,7 @@
 """Reading recipes from links. Nothing here reaches the network: the
 URL-safety cases use IP literals or a stubbed DNS lookup, and pages come from
 a mock transport."""
+import json
 from types import SimpleNamespace
 
 import httpx
@@ -44,6 +45,25 @@ def test_url_safety_checks_every_resolved_address(monkeypatch, addresses):
     with pytest.raises(HTTPException) as error:
         recipe_sources._validate_url_safety("https://recipes.example/soup")
     assert error.value.status_code == 400
+
+
+@pytest.mark.parametrize("typed, expected", [
+    ("recipes.com/soup", "https://recipes.com/soup"),
+    (" //recipes.com/soup ", "https://recipes.com/soup"),
+    ("recipes.com:8443/soup", "https://recipes.com:8443/soup"),
+    ("http://recipes.com/soup", "http://recipes.com/soup"),
+    ("ftp://recipes.com/soup", "ftp://recipes.com/soup"),   # refused later, with its own message
+])
+def test_a_link_without_a_scheme_gets_https(typed, expected):
+    assert recipe_sources.normalize_url(typed) == expected
+
+
+@pytest.mark.parametrize("url", ["https://[bad/soup", "https://recipes.com:abc/x", "[bad"])
+def test_a_link_that_cannot_be_parsed_is_a_friendly_400(url):
+    with pytest.raises(HTTPException) as error:
+        recipe_sources.normalize_url(url)
+    assert error.value.status_code == 400
+    assert "doesn't look right" in error.value.detail
 
 
 def redirecting_client(monkeypatch, locations):
@@ -150,6 +170,63 @@ def test_extract_recipe_jsonld_finds_recipe_in_graph_and_skips_bad_blocks():
     """
     assert recipe_sources._extract_recipe_jsonld(html)["name"] == "Soup"
     assert recipe_sources._extract_recipe_jsonld("<html><body>no data</body></html>") is None
+
+
+@pytest.mark.parametrize("graph", ["null", "5", "{}", "[null]"])
+def test_a_broken_graph_is_skipped_and_later_blocks_still_read(graph):
+    broken = f'<script type="application/ld+json">{{"@graph": {graph}}}</script>'
+    recipe = '<script type="application/ld+json">{"@type": "Recipe", "name": "Soup"}</script>'
+    assert recipe_sources._extract_recipe_jsonld(broken) is None
+    assert recipe_sources._extract_recipe_jsonld(broken + recipe)["name"] == "Soup"
+
+
+def fetch_page_with_recipe(monkeypatch, recipe):
+    """Fetch a page whose structured data is `recipe` and whose own text is
+    "Page text"."""
+    html = f'<script type="application/ld+json">{json.dumps({"@type": "Recipe", **recipe})}</script>'
+    real_client = httpx.Client
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, text=html))
+    monkeypatch.setattr(
+        recipe_sources.httpx, "Client", lambda **kwargs: real_client(transport=transport, **kwargs)
+    )
+    monkeypatch.setattr(recipe_sources.trafilatura, "extract", lambda *args, **kwargs: "Page text")
+    return recipe_sources.fetch_url_content("https://8.8.8.8/recipe")
+
+
+def test_only_the_recipe_itself_is_kept_from_structured_data(monkeypatch):
+    text, is_structured = fetch_page_with_recipe(monkeypatch, {
+        "name": "Soup",
+        "recipeYield": ["4", "4 servings"],
+        "recipeIngredient": ["½ cup lentils"],
+        "recipeInstructions": [
+            {"@type": "HowToStep", "text": "Chop", "image": "https://x.example/1.jpg"},
+            {"@type": "HowToSection", "name": "Broth", "itemListElement": [
+                {"@type": "HowToStep", "name": "Simmer", "url": "https://x.example/#2"},
+            ]},
+            {"@type": "HowToStep", "text": "Serve", "itemListElement": [{"@type": "HowToTip"}]},
+            "Enjoy",
+        ],
+        "review": [{"reviewBody": "Lovely! " * 20}] * 500,
+        "author": {"name": "Someone"},
+    })
+    assert is_structured
+    assert "½ cup" in text
+    assert json.loads(text) == {
+        "name": "Soup",
+        "recipeYield": ["4", "4 servings"],
+        "recipeIngredient": ["½ cup lentils"],
+        "recipeInstructions": ["Chop", {"section": "Broth", "steps": ["Simmer"]}, "Serve", "Enjoy"],
+    }
+
+
+def test_oversized_structured_data_is_cut_off(monkeypatch):
+    text, _ = fetch_page_with_recipe(monkeypatch, {"recipeInstructions": "stir " * 50_000})
+    assert len(text) == recipe_sources.MAX_STRUCTURED_CHARS
+
+
+def test_structured_data_without_a_recipe_body_uses_the_page_text(monkeypatch):
+    content = fetch_page_with_recipe(monkeypatch, {"name": "Soup", "recipeIngredient": []})
+    assert content == ("Page text", False)
 
 
 def test_vtt_to_text_strips_cues_tags_and_rolling_repeats():

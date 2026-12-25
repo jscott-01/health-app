@@ -15,7 +15,7 @@ from sqlmodel import Session, select
 
 from database import get_session
 from models import AIUsage, ComboItem, ItemLink, NutritionFields
-from recipe_sources import fetch_url_content
+from recipe_sources import fetch_url_content, normalize_url
 
 # Env must be loaded before the module-level limits below read it — this
 # module is imported before main.py's own load_dotenv() runs.
@@ -365,7 +365,7 @@ class ComboGenerateResponse(BaseModel):
 def generate_combo(payload: ComboGenerateRequest):
     use_sonnet = bool(payload.image_base64)
     url_content: str | None = None
-    source_url = payload.url.strip() if payload.url else None
+    source_url = normalize_url(payload.url) if payload.url and payload.url.strip() else None
 
     if source_url:
         url_content, is_structured = fetch_url_content(source_url)

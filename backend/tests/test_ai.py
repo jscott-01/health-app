@@ -231,6 +231,21 @@ def test_generate_from_a_link_reads_it_and_links_back(client, monkeypatch, is_st
     ]
 
 
+def test_a_link_typed_without_https_is_completed_and_saved_that_way(client, monkeypatch):
+    fetched = []
+
+    def fake_fetch(url):
+        fetched.append(url)
+        return "two carrots", True
+
+    monkeypatch.setattr(ai, "fetch_url_content", fake_fetch)
+    stub_claude(monkeypatch, {"title": "Soup"})
+    links = generate(client, url="recipes.example/soup").json()["links"]
+    assert fetched == ["https://recipes.example/soup"]
+    assert links[0]["url"] == "https://recipes.example/soup"
+    assert generate(client, url="  ").json()["links"] == []
+
+
 def test_generate_uses_smart_model_for_images(client, monkeypatch):
     seen = stub_claude(monkeypatch, {"title": "Soup"})
     assert generate(client, image_base64="aGk=").status_code == 200

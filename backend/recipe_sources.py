@@ -82,7 +82,8 @@ def _extract_recipe_jsonld(html: str) -> dict | None:
             types = item_type if isinstance(item_type, list) else [item_type]
             if "Recipe" in types:
                 return item
-            for node in item.get("@graph", []):
+            graph = item.get("@graph")
+            for node in graph if isinstance(graph, list) else []:
                 if not isinstance(node, dict):
                     continue
                 node_type = node.get("@type", "")
@@ -90,6 +91,41 @@ def _extract_recipe_jsonld(html: str) -> dict | None:
                 if "Recipe" in node_types:
                     return node
     return None
+
+
+# The parts of a schema.org Recipe the AI needs. Pages also embed reviews,
+# images, and author details here, which can run to hundreds of thousands of
+# characters, all billed as input. "ingredients" is recipeIngredient's old name.
+RECIPE_FIELDS = (
+    "name", "description", "recipeYield", "recipeIngredient", "ingredients", "recipeInstructions",
+)
+# Several times a very large recipe; only a malformed page should reach it.
+MAX_STRUCTURED_CHARS = 30_000
+
+
+def _instruction_text(node):
+    """Recipe steps without the images, videos, and links attached to each.
+    Steps can be plain text, HowToStep objects, or sections holding steps."""
+    if isinstance(node, list):
+        return [step for step in map(_instruction_text, node) if step]
+    if not isinstance(node, dict):
+        return node
+    if steps := _instruction_text(node.get("itemListElement")):
+        section = {"steps": steps}
+        return {"section": node["name"], **section} if node.get("name") else section
+    return node.get("text") or node.get("name")
+
+
+def _structured_recipe_text(recipe: dict) -> str | None:
+    """The recipe as compact JSON, or None if it has no ingredients or steps
+    to work from (the page's own text is then the better source)."""
+    kept = {field: recipe[field] for field in RECIPE_FIELDS if recipe.get(field)}
+    if "recipeInstructions" in kept:
+        kept["recipeInstructions"] = _instruction_text(kept["recipeInstructions"])
+    if not any(kept.get(f) for f in ("recipeIngredient", "ingredients", "recipeInstructions")):
+        return None
+    # Not ASCII-escaped: "½" would otherwise be sent as "\u00bd".
+    return json.dumps(kept, ensure_ascii=False)[:MAX_STRUCTURED_CHARS]
 
 
 # ── Video transcript extraction ───────────────────────────────────────────────
@@ -247,6 +283,23 @@ def _fetch_video_page_content(url: str) -> str:
     return "\n\n".join(parts)[:8000]
 
 
+def normalize_url(url: str) -> str:
+    """A link as someone typed it, made complete: "recipes.com/soup" gets
+    https://. Raises a 400 for one that can't be parsed."""
+    url = url.strip()
+    if "://" not in url:
+        url = "https://" + url.removeprefix("//")
+    try:
+        # Both parsers are used on links later, and each rejects different ones.
+        httpx.URL(url)
+        urlparse(url)
+    except (httpx.InvalidURL, ValueError):
+        raise HTTPException(
+            status_code=400, detail="That link doesn't look right. Check it and try again."
+        )
+    return url
+
+
 def fetch_url_content(url: str) -> tuple[str, bool]:
     """Fetch URL and extract recipe content. Returns (content, is_structured_jsonld).
     Video links are read via captions/transcripts rather than the page HTML
@@ -281,8 +334,8 @@ def fetch_url_content(url: str) -> tuple[str, bool]:
 
     html = response.text
     recipe_data = _extract_recipe_jsonld(html)
-    if recipe_data:
-        return json.dumps(recipe_data), True
+    if recipe_data and (recipe_text := _structured_recipe_text(recipe_data)):
+        return recipe_text, True
 
     content = trafilatura.extract(html, include_links=False, include_tables=False)
     if not content or not content.strip():

@@ -25,11 +25,14 @@ router = APIRouter()
 
 # Model IDs live here so a model upgrade is a one-line change.
 MODEL_FAST = "claude-haiku-5-5"     # recipes from a description or an already structured page
-MODEL_SMART = "claude-sonnet-4-6"   # images, unstructured pages, edits, nutrition
+MODEL_SMART = "claude-sonnet-5-6"   # images, unstructured pages, edits, nutrition
 
-# Extra request settings per model. The fast model thinks before it answers
-# unless told otherwise; low effort keeps that short for simple extraction.
-MODEL_OPTIONS = {MODEL_FAST: {"output_config": {"effort": "low"}}}
+# Extra request settings per model. Both think before they answer (on Sonnet
+# 5.6 that can't be turned off); low effort keeps it short for this work.
+MODEL_OPTIONS = {
+    MODEL_FAST: {"output_config": {"effort": "low"}},
+    MODEL_SMART: {"output_config": {"effort": "low"}},
+}
 
 # ── AI rate limiting ──────────────────────────────────────────────────────────
 #

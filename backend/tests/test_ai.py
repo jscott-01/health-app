@@ -84,13 +84,12 @@ def test_a_complete_reply_is_parsed(monkeypatch):
     assert seen["max_tokens"] == ai.MAX_REPLY_TOKENS
 
 
-def test_only_the_fast_model_is_sent_an_effort_level(monkeypatch):
+@pytest.mark.parametrize("model", [ai.MODEL_FAST, ai.MODEL_SMART])
+def test_requests_ask_for_low_effort(monkeypatch, model):
     seen = fake_anthropic(monkeypatch, "{}", "end_turn")
-    ai._ask_claude(ai.MODEL_FAST, "soup")
+    ai._ask_claude(model, "soup", system="Be brief")
+    assert seen["model"] == model
     assert seen["output_config"] == {"effort": "low"}
-    seen.clear()
-    ai._ask_claude(ai.MODEL_SMART, "soup", system="Be brief")
-    assert "output_config" not in seen
     assert seen["system"] == "Be brief"
 
 

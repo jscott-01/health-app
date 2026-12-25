@@ -9,7 +9,7 @@ from routers import ai
 
 
 def message(text):
-    return SimpleNamespace(content=[SimpleNamespace(text=text)])
+    return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)])
 
 
 # ── Response parsing ─────────────────────────────────────────────────────────
@@ -27,6 +27,18 @@ def test_parse_ai_json_accepts_bare_and_fenced_json(raw):
 def test_parse_ai_json_maps_garbage_to_502():
     with pytest.raises(HTTPException) as error:
         ai._parse_ai_json(message("Sure! Here's your recipe:"))
+    assert error.value.status_code == 502
+
+
+def test_parse_ai_json_skips_a_leading_thinking_block():
+    thinking = SimpleNamespace(type="thinking", thinking="", signature="x")
+    reply = SimpleNamespace(content=[thinking, *message('{"title": "Soup"}').content])
+    assert ai._parse_ai_json(reply) == {"title": "Soup"}
+
+
+def test_parse_ai_json_maps_a_reply_without_text_to_502():
+    with pytest.raises(HTTPException) as error:
+        ai._parse_ai_json(SimpleNamespace(content=[]))
     assert error.value.status_code == 502
 
 
@@ -48,7 +60,9 @@ def fake_anthropic(monkeypatch, text, stop_reason):
 
     def create(**kwargs):
         seen.update(kwargs)
-        return SimpleNamespace(content=[SimpleNamespace(text=text)], stop_reason=stop_reason)
+        return SimpleNamespace(
+            content=[SimpleNamespace(type="text", text=text)], stop_reason=stop_reason
+        )
 
     client = SimpleNamespace(messages=SimpleNamespace(create=create))
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
@@ -68,6 +82,24 @@ def test_a_complete_reply_is_parsed(monkeypatch):
     seen = fake_anthropic(monkeypatch, '{"title": "Soup"}', "end_turn")
     assert ai._ask_claude(ai.MODEL_FAST, "soup") == {"title": "Soup"}
     assert seen["max_tokens"] == ai.MAX_REPLY_TOKENS
+
+
+def test_only_the_fast_model_is_sent_an_effort_level(monkeypatch):
+    seen = fake_anthropic(monkeypatch, "{}", "end_turn")
+    ai._ask_claude(ai.MODEL_FAST, "soup")
+    assert seen["output_config"] == {"effort": "low"}
+    seen.clear()
+    ai._ask_claude(ai.MODEL_SMART, "soup", system="Be brief")
+    assert "output_config" not in seen
+    assert seen["system"] == "Be brief"
+
+
+def test_a_declined_request_says_so(monkeypatch):
+    fake_anthropic(monkeypatch, "", "refusal")
+    with pytest.raises(HTTPException) as error:
+        ai._ask_claude(ai.MODEL_FAST, "soup")
+    assert error.value.status_code == 502
+    assert error.value.detail == ai.REFUSED_DETAIL
 
 
 # ── Rate limiting and the estimate endpoint ──────────────────────────────────

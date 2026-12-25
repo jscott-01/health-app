@@ -24,8 +24,12 @@ load_dotenv()
 router = APIRouter()
 
 # Model IDs live here so a model upgrade is a one-line change.
-MODEL_FAST = "claude-haiku-4-5-20251001"   # recipe pages that arrive already structured
-MODEL_SMART = "claude-sonnet-4-6"          # images, unstructured pages, edits, nutrition
+MODEL_FAST = "claude-haiku-5-5"     # recipes from a description or an already structured page
+MODEL_SMART = "claude-sonnet-4-6"   # images, unstructured pages, edits, nutrition
+
+# Extra request settings per model. The fast model thinks before it answers
+# unless told otherwise; low effort keeps that short for simple extraction.
+MODEL_OPTIONS = {MODEL_FAST: {"output_config": {"effort": "low"}}}
 
 # ── AI rate limiting ──────────────────────────────────────────────────────────
 #
@@ -110,7 +114,8 @@ def _compute_net_carbs(carbs: float | None, fiber: float | None) -> float | None
 
 def _parse_ai_json(message) -> dict | list:
     """Strip an optional markdown code fence from a Claude response and parse it as JSON."""
-    raw = message.content[0].text.strip()
+    # Picked by type, because a reply can open with a thinking block.
+    raw = next((block.text for block in message.content if block.type == "text"), "").strip()
     if raw.startswith("```"):
         parts = raw.split("```")
         raw = parts[1][4:] if parts[1].startswith("json") else parts[1]
@@ -121,13 +126,15 @@ def _parse_ai_json(message) -> dict | list:
         raise HTTPException(status_code=502, detail="AI returned an unparseable response")
 
 
-# Enough for a large recipe: one with 54 ingredients and 46 steps came to
-# roughly 2,000 to 2,600 tokens, so only an unusually long reply is cut off.
-MAX_REPLY_TOKENS = 2048
+# Room for a large recipe: one with 54 ingredients and 46 steps came to
+# roughly 2,000 to 2,600 tokens, newer models count about 30% more for the same
+# text, and any thinking counts too. Only tokens actually used are billed.
+MAX_REPLY_TOKENS = 8192
 TRUNCATED_DETAIL = (
     "The AI's reply was too long and got cut off. Try a shorter recipe, or "
     "ask for less in one request."
 )
+REFUSED_DETAIL = "The AI declined this request. Try wording it differently."
 
 
 def _ask_claude(model: str, content, system: str | None = None) -> dict | list:
@@ -141,7 +148,9 @@ def _ask_claude(model: str, content, system: str | None = None) -> dict | list:
         raise HTTPException(status_code=500, detail="ANTHROPIC_API_KEY not configured")
 
     client = anthropic.Anthropic(api_key=api_key)
-    kwargs = {"system": system} if system else {}
+    kwargs = dict(MODEL_OPTIONS.get(model, {}))
+    if system:
+        kwargs["system"] = system
     try:
         message = client.messages.create(
             model=model,
@@ -178,6 +187,8 @@ def _ask_claude(model: str, content, system: str | None = None) -> dict | list:
     # letting it fail to parse and read as a garbled response.
     if getattr(message, "stop_reason", None) == "max_tokens":
         raise HTTPException(status_code=502, detail=TRUNCATED_DETAIL)
+    if getattr(message, "stop_reason", None) == "refusal":
+        raise HTTPException(status_code=502, detail=REFUSED_DETAIL)
     return _parse_ai_json(message)
 
 

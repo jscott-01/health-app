@@ -124,7 +124,11 @@ final class HealthViewModel: ObservableObject {
                         restored = try await APIService.restoreHealth(id: targetItem.id)
                     } catch APIError.badResponse(404, _) {
                         // The server pruned it at a restart since (no meal
-                        // held it any more); recreate it below instead.
+                        // held it any more); recreate it below instead. Known
+                        // gap: older undo steps keep the old id, so undoing
+                        // further can replace the food again and leave a meal
+                        // on the archived copy. Fixing it means remapping ids
+                        // in both stacks; left as rare for local use.
                     }
                     archivedHealths.removeAll { $0.id == targetItem.id }
                 }

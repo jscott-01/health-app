@@ -147,8 +147,8 @@ struct NutritionDraft: Hashable {
 }
 
 /// Editing buffer for a ComboItem. Converted to/from ComboItem at the form
-/// boundary.
-private struct ComboItemDraft: Hashable {
+/// boundary. Internal rather than private so the tests can reach it.
+struct ComboItemDraft: Hashable {
     var name = ""
     var quantity = ""
     var macros = NutritionDraft()
@@ -199,7 +199,7 @@ private struct ComboItemDraft: Hashable {
 // Committing an inline edit lives on the list itself so the rows and the
 // save path share it: an edit still open when the form is saved is kept,
 // not dropped.
-private extension DraftList where Item == ComboItemDraft {
+extension DraftList where Item == ComboItemDraft {
     mutating func commitEdit() {
         guard let index = editingIndex else { return }
         editingIndex = nil
@@ -213,6 +213,30 @@ private extension DraftList where Item == ComboItemDraft {
             ? (draft.nutrition.isEmpty ? "" : draft.pairingKey)
             : previous.nutritionKey
         items[index] = draft
+    }
+
+    /// Fills in the nutrition estimated for `targets`. The rows stay editable
+    /// while the estimate is out, so by now they may have been deleted,
+    /// reordered or changed. Each result goes to a row that still has the name
+    /// and quantity it was estimated for and still needs nutrition, not to the
+    /// position that row started at.
+    mutating func applyEstimates(_ estimates: [Nutrition], for targets: [ComboItemDraft]) {
+        for (target, estimate) in zip(targets, estimates) {
+            guard let index = items.firstIndex(where: {
+                $0.pairingKey == target.pairingKey
+                    && ($0.nutrition.isEmpty || $0.nutritionKey != $0.pairingKey)
+            }) else { continue }
+            let previous = items[index]
+            items[index].macros = NutritionDraft(estimate)
+            items[index].nutritionKey = previous.pairingKey
+            // A row opened during the estimate holds a copy from before it,
+            // which would replace the result when the row closes. Values typed
+            // there, or a new name or quantity, are left alone.
+            if editingIndex == index, draftItem.macros == previous.macros,
+               draftItem.trimmed().pairingKey == previous.trimmed().pairingKey {
+                draftItem.macros = items[index].macros
+            }
+        }
     }
 }
 
@@ -595,18 +619,7 @@ private struct HealthItemForm: View {
             estimateError = error.localizedDescription
             return
         }
-        // The rows stay editable while the estimate is out, so by now they
-        // may have been deleted, reordered or changed. Each result goes to a
-        // row that still has the name and quantity it was estimated for and
-        // still needs nutrition, not to the position that row started at.
-        for (target, result) in zip(targets, results) {
-            guard let idx = draft.comboList.items.firstIndex(where: {
-                $0.pairingKey == target.pairingKey
-                    && ($0.nutrition.isEmpty || $0.nutritionKey != $0.pairingKey)
-            }) else { continue }
-            draft.comboList.items[idx].macros = NutritionDraft(result.nutrition)
-            draft.comboList.items[idx].nutritionKey = draft.comboList.items[idx].pairingKey
-        }
+        draft.comboList.applyEstimates(results.map(\.nutrition), for: targets)
     }
 
     /// Merges an AI edit's results back in: ingredients whose name/quantity pairing is unchanged

@@ -51,6 +51,17 @@ struct ItemLink: Codable, Hashable {
         self.title = title
         self.url = url
     }
+
+    /// Where tapping the link goes. A link typed without a scheme
+    /// ("recipes.com/soup") gets https://, like the server's `normalize_url`;
+    /// without one there is nothing to open. Applied here rather than on save
+    /// so links already stored that way work too.
+    var destination: URL? {
+        let text = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        if text.contains("://") { return URL(string: text) }
+        return URL(string: "https://" + (text.hasPrefix("//") ? String(text.dropFirst(2)) : text))
+    }
 }
 
 struct HealthItem: Identifiable, Codable, Hashable {

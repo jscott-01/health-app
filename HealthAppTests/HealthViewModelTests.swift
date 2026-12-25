@@ -135,3 +135,55 @@ final class HealthViewModelTests: FakeServerTestCase {
         XCTAssertFalse(viewModel.canUndo)
     }
 }
+
+final class ItemLinkTests: XCTestCase {
+    func testLinksTypedWithoutASchemeOpenOverHTTPS() {
+        func destination(_ url: String) -> String? { ItemLink(url: url).destination?.absoluteString }
+        XCTAssertEqual(destination("recipes.com/soup"), "https://recipes.com/soup")
+        XCTAssertEqual(destination(" //recipes.com/soup "), "https://recipes.com/soup")
+        XCTAssertEqual(destination("http://recipes.com/soup"), "http://recipes.com/soup")
+        XCTAssertEqual(destination("https://recipes.com/soup"), "https://recipes.com/soup")
+        XCTAssertNil(destination("  "))
+    }
+}
+
+final class ComboEstimateTests: XCTestCase {
+    private let estimate = Nutrition(calories: 280, fat: 6, protein: 52, carbs: 0, fiber: 0, sugar: 0)
+
+    /// A combo with one ingredient, whose row was opened after its estimate
+    /// was requested.
+    private func openRow() -> (list: DraftList<ComboItemDraft>, targets: [ComboItemDraft]) {
+        let chicken = ComboItemDraft(ComboItem(name: "chicken", quantity: "6 oz"))
+        var list = DraftList(blank: ComboItemDraft(), items: [chicken])
+        list.draftItem = chicken
+        list.editingIndex = 0
+        return (list, [chicken])
+    }
+
+    func testEstimateSurvivesClosingARowOpenedMeanwhile() {
+        var (list, targets) = openRow()
+        list.applyEstimates([estimate], for: targets)
+        list.commitEdit()
+        XCTAssertEqual(list.items[0].nutrition.calories, 280)
+        XCTAssertEqual(list.items[0].nutritionKey, list.items[0].pairingKey)
+    }
+
+    func testEstimateKeepsNutritionTypedMeanwhile() {
+        var (list, targets) = openRow()
+        list.draftItem.macros.calories = "300"
+        list.applyEstimates([estimate], for: targets)
+        list.commitEdit()
+        XCTAssertEqual(list.items[0].nutrition.calories, 300)
+    }
+
+    /// The estimate was for the old quantity, so the row must stay in need of
+    /// a new one.
+    func testEstimateIsNotUsedForAQuantityChangedMeanwhile() {
+        var (list, targets) = openRow()
+        list.draftItem.quantity = "12 oz"
+        list.applyEstimates([estimate], for: targets)
+        list.commitEdit()
+        XCTAssertEqual(list.items[0].quantity, "12 oz")
+        XCTAssertTrue(list.items[0].nutrition.isEmpty)
+    }
+}

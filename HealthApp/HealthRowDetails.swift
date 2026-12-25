@@ -295,13 +295,13 @@ struct LinksSection: View {
                 .fontWeight(.semibold)
                 .foregroundStyle(.secondary)
             ForEach(links, id: \.self) { link in
-                if let url = URL(string: link.url) {
+                if let url = link.destination {
                     Link(destination: url) {
                         HStack(spacing: 5) {
                             Image(systemName: "link")
                                 .font(.subheadline)
                             Text(link.title.isEmpty
-                                 ? (URL(string: link.url)?.host ?? link.url)
+                                 ? (url.host ?? link.url)
                                  : link.title)
                                 .font(.body)
                                 .lineLimit(1)

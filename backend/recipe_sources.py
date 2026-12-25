@@ -132,6 +132,8 @@ def _fetch_youtube_transcript(video_id: str) -> str:
             transcript = transcripts.find_transcript(["en"])
         except NoTranscriptFound:
             transcript = next(iter(transcripts))
+        # Inside the try: YouTube can list a transcript, then refuse to serve it.
+        snippets = transcript.fetch()
     except StopIteration:
         raise HTTPException(
             status_code=400,
@@ -145,7 +147,7 @@ def _fetch_youtube_transcript(video_id: str) -> str:
             "disabled, be private, or be unavailable). Try pasting the recipe "
             "into the description field instead.",
         )
-    text = " ".join(snippet.text for snippet in transcript.fetch()).strip()
+    text = " ".join(snippet.text for snippet in snippets).strip()
     if not text:
         raise HTTPException(
             status_code=400,

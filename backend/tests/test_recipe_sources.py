@@ -1,6 +1,8 @@
 """Reading recipes from links. Nothing here reaches the network: the
 URL-safety cases use IP literals or a stubbed DNS lookup, and pages come from
 a mock transport."""
+from types import SimpleNamespace
+
 import httpx
 import pytest
 from fastapi import HTTPException
@@ -99,6 +101,36 @@ def test_a_redirect_loop_is_cut_off(monkeypatch):
 ])
 def test_youtube_video_id(url, expected):
     assert recipe_sources._youtube_video_id(url) == expected
+
+
+class FakeTranscripts:
+    """Stands in for YouTube: lists one transcript, whose fetch runs `fetch`."""
+    def __init__(self, fetch):
+        self.fetch = fetch
+
+    def list(self, video_id):
+        return self
+
+    def find_transcript(self, languages):
+        return self
+
+
+def test_youtube_transcript_is_joined_into_text(monkeypatch):
+    snippets = [SimpleNamespace(text="two eggs"), SimpleNamespace(text="whisk")]
+    monkeypatch.setattr(recipe_sources, "YouTubeTranscriptApi", lambda: FakeTranscripts(lambda: snippets))
+    assert recipe_sources._fetch_youtube_transcript("abc123") == "two eggs whisk"
+
+
+def test_a_refused_youtube_transcript_is_a_friendly_400(monkeypatch):
+    """YouTube can list a transcript and then refuse to serve it."""
+    def refuse():
+        raise RuntimeError("IP blocked")
+
+    monkeypatch.setattr(recipe_sources, "YouTubeTranscriptApi", lambda: FakeTranscripts(refuse))
+    with pytest.raises(HTTPException) as error:
+        recipe_sources._fetch_youtube_transcript("abc123")
+    assert error.value.status_code == 400
+    assert "Couldn't get this video's transcript" in error.value.detail
 
 
 def test_host_matches_subdomains_but_not_lookalikes():
